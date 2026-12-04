@@ -1,0 +1,13 @@
+module core
+singleton Config 1.0 Config.qml
+singleton Theme 1.0 Theme.qml
+singleton Compositor 1.0 Compositor.qml
+singleton Motion 1.0 Motion.qml
+singleton Sleep 1.0 services/Sleep.qml
+singleton Actions 1.0 services/Actions.qml
+singleton Audio 1.0 services/Audio.qml
+singleton ContextMenus 1.0 services/ContextMenus.qml
+singleton Player 1.0 services/Player.qml
+ContextMenu 1.0 ContextMenu.qml
+YamlFile 1.0 YamlFile.qml
+ClickArea 1.0 ClickArea.qml
