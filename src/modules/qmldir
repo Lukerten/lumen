@@ -1,0 +1,16 @@
+module modules
+singleton Registry 1.0 Registry.qml
+Module 1.0 Module.qml
+Fallback 1.0 Fallback.qml
+Clock 1.0 clock/Module.qml
+Workspaces 1.0 workspaces/Module.qml
+Tray 1.0 tray/Module.qml
+Audioctl 1.0 audioctl/Module.qml
+Micctl 1.0 micctl/Module.qml
+Batteryctl 1.0 batteryctl/Module.qml
+Network 1.0 network/Module.qml
+Bluetooth 1.0 bluetooth/Module.qml
+Notifications 1.0 notifications/Module.qml
+Playerctl 1.0 playerctl/Module.qml
+CurrentPlayer 1.0 current-player/Module.qml
+Custom 1.0 custom/Module.qml
