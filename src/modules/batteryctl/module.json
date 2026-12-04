@@ -1,0 +1,45 @@
+{
+  "slug": "batteryctl",
+  "config": {
+    "click-left": {
+      "type": "action",
+      "default": "if [ \"$(powerprofilesctl get)\" = power-saver ]; then powerprofilesctl set balanced; else powerprofilesctl set power-saver; fi",
+      "description": "Bash command run on left click. Toggles power-saver mode by default."
+    },
+    "click-middle": {
+      "type": "action",
+      "default": null,
+      "description": "Bash command run on middle click. Unset by default."
+    },
+    "click-right": {
+      "type": "action",
+      "default": null,
+      "description": "Bash command run on right click. Unset by default."
+    },
+    "background": {
+      "type": "base16",
+      "default": null,
+      "description": "Background colour of this module as a base16 slot. Unset by default, so the block background shows."
+    },
+    "color": {
+      "type": "base16",
+      "default": null,
+      "description": "Text colour of this module as a base16 slot. Unset by default, so the block colour applies."
+    },
+    "color-charging": {
+      "type": "base16",
+      "default": "base0B",
+      "description": "Icon colour while charging, as a base16 slot. Green by default."
+    },
+    "color-low": {
+      "type": "base16",
+      "default": "base09",
+      "description": "Icon colour when the battery is low (20% or less) while discharging, as a base16 slot. Orange by default."
+    },
+    "color-critical": {
+      "type": "base16",
+      "default": "base08",
+      "description": "Icon colour when the battery is critical (10% or less) while discharging, as a base16 slot. Red by default."
+    }
+  }
+}

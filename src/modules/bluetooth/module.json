@@ -1,0 +1,30 @@
+{
+  "slug": "bluetooth",
+  "config": {
+    "click-left": {
+      "type": "action",
+      "default": null,
+      "description": "Bash command run on left click. Unset by default."
+    },
+    "click-middle": {
+      "type": "action",
+      "default": null,
+      "description": "Bash command run on middle click. Unset by default."
+    },
+    "click-right": {
+      "type": "action",
+      "default": "if bluetoothctl show | grep -q 'Powered: yes'; then bluetoothctl power off; else bluetoothctl power on; fi",
+      "description": "Bash command run on right click. Toggles Bluetooth power by default."
+    },
+    "background": {
+      "type": "base16",
+      "default": null,
+      "description": "Background colour of this module as a base16 slot. Unset by default, so the block background shows."
+    },
+    "color": {
+      "type": "base16",
+      "default": null,
+      "description": "Text colour of this module as a base16 slot. Unset by default, so the block colour applies."
+    }
+  }
+}
