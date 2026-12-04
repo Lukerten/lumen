@@ -4,24 +4,49 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     systems.url = "github:nix-systems/default";
+
+    flake-parts.url = "github:hercules-ci/flake-parts";
+    flake-parts.inputs.nixpkgs-lib.follows = "nixpkgs";
+
+    git-hooks.url = "github:cachix/git-hooks.nix";
+    git-hooks.inputs.nixpkgs.follows = "nixpkgs";
+
+    treefmt-nix.url = "github:numtide/treefmt-nix";
+    treefmt-nix.inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  outputs = {
-    self,
-    nixpkgs,
-    systems,
-  }: let
-    eachSystem = nixpkgs.lib.genAttrs (import systems);
-    pkgsFor = system: nixpkgs.legacyPackages.${system};
-  in {
-    packages = eachSystem (system: {
-      default = (pkgsFor system).callPackage ./package.nix {};
-    });
+  outputs = inputs:
+    inputs.flake-parts.lib.mkFlake {inherit inputs;} {
+      systems = import inputs.systems;
 
-    devShells = eachSystem (system: {
-      default = (pkgsFor system).callPackage ./devshell.nix {};
-    });
+      imports = [
+        inputs.git-hooks.flakeModule
+        inputs.treefmt-nix.flakeModule
 
-    homeManagerModules.default = import ./modules.nix;
-  };
+        ./nix/formatter.nix
+      ];
+
+      flake.homeManagerModules.default = import ./nix/modules;
+
+      perSystem = {
+        config,
+        pkgs,
+        ...
+      }: {
+        packages.default = pkgs.callPackage ./nix/package.nix {};
+
+        pre-commit.settings.hooks.treefmt.enable = true;
+
+        devShells.default = pkgs.mkShell {
+          inherit (config.pre-commit) shellHook;
+
+          packages =
+            [
+              pkgs.quickshell
+              pkgs.yq-go
+            ]
+            ++ config.pre-commit.settings.enabledPackages;
+        };
+      };
+    };
 }

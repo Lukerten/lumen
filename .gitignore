@@ -1,2 +1,8 @@
+.envrc
+.direnv
+
 result
 result-*
+.pre-commit-config.yaml
+
+*.local
