@@ -1,0 +1,35 @@
+{
+  "slug": "custom",
+  "config": {
+    "text": {
+      "type": "string",
+      "default": "",
+      "description": "Text shown on the block, such as a glyph."
+    },
+    "click-left": {
+      "type": "action",
+      "default": null,
+      "description": "Bash command run on left click. Unset by default."
+    },
+    "click-middle": {
+      "type": "action",
+      "default": null,
+      "description": "Bash command run on middle click. Unset by default."
+    },
+    "click-right": {
+      "type": "action",
+      "default": null,
+      "description": "Bash command run on right click. Unset by default."
+    },
+    "background": {
+      "type": "base16",
+      "default": null,
+      "description": "Background colour of the block as a base16 slot. Unset by default."
+    },
+    "color": {
+      "type": "base16",
+      "default": null,
+      "description": "Text colour of the block as a base16 slot. Unset by default, so the block colour applies."
+    }
+  }
+}
