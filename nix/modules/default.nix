@@ -1,0 +1,51 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+with lib; let
+  cfg = config.programs.lumen;
+  mkConfig = (pkgs.formats.yaml {}).generate;
+  inherit ((import ../lib {inherit lib;})) pruneConfig;
+in {
+  imports = [
+    ./bar.nix
+    ./font.nix
+    ./modules.nix
+  ];
+
+  options.programs.lumen = {
+    enable = mkEnableOption "the Lumen bar";
+
+    package = mkOption {
+      type = types.package;
+      default = pkgs.callPackage ../package.nix {};
+    };
+
+    colorscheme = mkOption {
+      type = types.path;
+      default = "${pkgs.base16-schemes}/share/themes/gruvbox-dark-hard.yaml";
+    };
+  };
+
+  config = mkIf cfg.enable {
+    home.packages = [cfg.package];
+
+    xdg.configFile."lumen/config.yaml".source = mkConfig "lumen-config.yaml" (pruneConfig cfg.config);
+    xdg.configFile."lumen/theme.yaml".source = cfg.colorscheme;
+
+    systemd.user.services.lumen = {
+      Unit = {
+        Description = "Lumen Quickshell bar";
+        PartOf = ["graphical-session.target"];
+        After = ["graphical-session.target"];
+      };
+      Service = {
+        ExecStart = getExe cfg.package;
+        Restart = "no";
+      };
+      Install.WantedBy = ["graphical-session.target"];
+    };
+  };
+}
