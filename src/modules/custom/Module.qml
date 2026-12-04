@@ -4,16 +4,14 @@ import "../../core"
 Item {
     id: root
 
-    // The layout slug, custom-<name>. Its options live under modules.custom-<name>.
     property string moduleName: ""
     property string monitorName: ""
     property var style: ({})
 
     readonly property string text: Config.moduleOption(root.moduleName, "text") ?? ""
-    readonly property real pad: Math.round((root.style.pixelSize ?? 16) / 2)
 
     visible: root.text.length > 0
-    width: root.visible ? label.implicitWidth + root.pad * 2 : 0
+    width: root.visible ? label.implicitWidth : 0
     height: label.implicitHeight
 
     Text {
