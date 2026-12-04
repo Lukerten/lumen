@@ -1,0 +1,10 @@
+{
+  "slug": "tray",
+  "config": {
+    "background": {
+      "type": "base16",
+      "default": null,
+      "description": "Background colour of this module as a base16 slot. Unset by default, so the block background shows."
+    }
+  }
+}
