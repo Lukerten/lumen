@@ -1,0 +1,9 @@
+module bar
+Bar 1.0 Bar.qml
+Block 1.0 Block.qml
+BlockBackground 1.0 BlockBackground.qml
+Spacer 1.0 Spacer.qml
+BarIpc 1.0 BarIpc.qml
+BarVisibility 1.0 BarVisibility.qml
+DockOverrides 1.0 DockOverrides.qml
+Section 1.0 Section.qml
