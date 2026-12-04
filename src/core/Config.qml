@@ -48,7 +48,8 @@ YamlFile {
         const configured = optionalKey("modules." + slug + "." + option);
         if (configured !== null)
             return configured;
-        return moduleDefaults[slug]?.[option] ?? null;
+        const defaultsKey = slug.startsWith("custom-") ? "custom" : slug;
+        return moduleDefaults[defaultsKey]?.[option] ?? null;
     }
 
     function moduleAction(slug, option) {

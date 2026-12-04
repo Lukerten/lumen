@@ -48,7 +48,7 @@ Item {
 
     // Slides the title back and forth when it is wider than the window, pausing at both ends.
     SequentialAnimation {
-        running: root.overflow > 0
+        running: root.overflow > 0 && Player.player?.isPlaying === true
         loops: Animation.Infinite
         onStopped: label.x = 0
 

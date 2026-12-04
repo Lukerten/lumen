@@ -25,6 +25,6 @@ QtObject {
     // Default devices can temporarily disappear while PipeWire switches routes.
     // PipeWire nodes expose audio state only while a tracker keeps them bound.
     readonly property var deviceTracker: PwObjectTracker {
-        objects: Pipewire.nodes.values
+        objects: [root.sink, root.source].filter(node => node !== null && node !== undefined)
     }
 }
