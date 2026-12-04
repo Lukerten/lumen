@@ -1,0 +1,30 @@
+{
+  "slug": "clock",
+  "config": {
+    "click-left": {
+      "type": "action",
+      "default": null,
+      "description": "Shell command or executable path run on left click."
+    },
+    "click-middle": {
+      "type": "action",
+      "default": null,
+      "description": "Shell command or executable path run on middle click."
+    },
+    "click-right": {
+      "type": "action",
+      "default": null,
+      "description": "Shell command or executable path run on right click."
+    },
+    "background": {
+      "type": "base16",
+      "default": null,
+      "description": "Background colour of this module as a base16 slot. Unset by default, so the block background shows."
+    },
+    "color": {
+      "type": "base16",
+      "default": null,
+      "description": "Text colour of this module as a base16 slot. Unset by default, so the block colour applies."
+    }
+  }
+}

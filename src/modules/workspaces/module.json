@@ -1,0 +1,35 @@
+{
+  "slug": "workspaces",
+  "config": {
+    "click-left": {
+      "type": "action",
+      "default": null,
+      "description": "Shell command run on left click on a workspace. Replaces switching to that workspace when set."
+    },
+    "click-middle": {
+      "type": "action",
+      "default": null,
+      "description": "Shell command run on middle click on a workspace. Unset by default."
+    },
+    "click-right": {
+      "type": "action",
+      "default": null,
+      "description": "Shell command run on right click on a workspace. Unset by default."
+    },
+    "background": {
+      "type": "base16",
+      "default": null,
+      "description": "Background colour of this module as a base16 slot. Unset by default, so the block background shows."
+    },
+    "color": {
+      "type": "base16",
+      "default": null,
+      "description": "Text colour of this module as a base16 slot. Unset by default, so the block colour applies."
+    },
+    "color-active": {
+      "type": "base16",
+      "default": null,
+      "description": "Colour of the active workspace pill as a base16 slot. Unset by default, which uses base0F."
+    }
+  }
+}
