@@ -40,6 +40,10 @@ in {
         Description = "Lumen Quickshell bar";
         PartOf = ["graphical-session.target"];
         After = ["graphical-session.target"];
+        X-Restart-Triggers = [
+          config.xdg.configFile."lumen/config.yaml".source
+          config.xdg.configFile."lumen/theme.yaml".source
+        ];
       };
       Service = {
         ExecStart = getExe cfg.package;
