@@ -9,10 +9,8 @@ Row {
 
     readonly property var workspaces: Compositor.workspacesOn(root.monitorName)
     readonly property string activeSlot: Config.moduleOption("workspaces", "color-active") ?? ""
-    readonly property color activeColor: root.activeSlot === "" ? Theme.palette.base0F : Theme.palette[root.activeSlot]
+    readonly property color activeColor: root.activeSlot === "" ? Theme.palette.base0D : Theme.palette[root.activeSlot]
 
-    // Sizes are ratios of the font size (em), matching the previous fixed
-    // values at the default 16px font.
     readonly property real em: root.style.pixelSize ?? 16
     readonly property int activeWidth: Math.round(root.em * 27 / 16)
     readonly property int idleWidth: Math.round(root.em * 10 / 16)
