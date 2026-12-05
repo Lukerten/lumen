@@ -37,6 +37,10 @@ QtObject {
         Bluetooth {}
     }
 
+    readonly property Component idleInhibitComponent: Component {
+        IdleInhibitModule {}
+    }
+
     readonly property Component notificationsComponent: Component {
         Notifications {}
     }
@@ -65,6 +69,7 @@ QtObject {
             "batteryctl": root.batteryctlComponent,
             "network": root.networkComponent,
             "bluetooth": root.bluetoothComponent,
+            "idle-inhibit": root.idleInhibitComponent,
             "notifications": root.notificationsComponent,
             "playerctl": root.playerctlComponent,
             "current-player": root.currentPlayerComponent

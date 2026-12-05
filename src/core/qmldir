@@ -4,6 +4,7 @@ singleton Theme 1.0 Theme.qml
 singleton Compositor 1.0 Compositor.qml
 singleton Motion 1.0 Motion.qml
 singleton Sleep 1.0 services/Sleep.qml
+singleton IdleInhibit 1.0 services/IdleInhibit.qml
 singleton Actions 1.0 services/Actions.qml
 singleton Audio 1.0 services/Audio.qml
 singleton ContextMenus 1.0 services/ContextMenus.qml

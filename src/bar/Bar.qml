@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Quickshell.Wayland
 import "../core"
 import "layout.js" as Layout
 
@@ -47,6 +48,12 @@ PanelWindow {
     color: "transparent"
     mask: Region {
         item: body
+    }
+
+    // Each bar attaches its own inhibitor, so the bar window is what the compositor sees.
+    IdleInhibitor {
+        window: root
+        enabled: IdleInhibit.inhibited
     }
 
     Rectangle {

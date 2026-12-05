@@ -10,6 +10,7 @@ Micctl 1.0 micctl/Module.qml
 Batteryctl 1.0 batteryctl/Module.qml
 Network 1.0 network/Module.qml
 Bluetooth 1.0 bluetooth/Module.qml
+IdleInhibitModule 1.0 idle-inhibit/Module.qml
 Notifications 1.0 notifications/Module.qml
 Playerctl 1.0 playerctl/Module.qml
 CurrentPlayer 1.0 current-player/Module.qml
