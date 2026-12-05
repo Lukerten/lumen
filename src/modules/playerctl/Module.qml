@@ -7,13 +7,13 @@ Item {
     property string monitorName: ""
     property var style: ({})
 
+    // The title is cut to this many characters; longer titles end with "...".
     readonly property int visibleChars: 30
     readonly property bool paused: Player.player !== null && !Player.player.isPlaying
-    readonly property string shown: (root.paused ? "󰏤 " : "") + Player.text
+    readonly property string title: Player.text.length > root.visibleChars ? Player.text.substring(0, root.visibleChars) + "..." : Player.text
+    readonly property string shown: (root.paused ? "󰏤 " : "") + root.title
     readonly property real fullWidth: metrics.advanceWidth
-    readonly property real capWidth: capMetrics.advanceWidth
-    readonly property real shownWidth: Math.min(root.fullWidth, root.capWidth, root.style.maxWidth ?? Infinity)
-    readonly property real overflow: Math.max(0, root.fullWidth - root.shownWidth)
+    readonly property real shownWidth: Math.min(root.fullWidth, root.style.maxWidth ?? Infinity)
 
     visible: Player.text.length > 0
     clip: true
@@ -28,15 +28,6 @@ Item {
         text: root.shown
     }
 
-    // Width of the visible window: the module never shows more than this many characters.
-    TextMetrics {
-        id: capMetrics
-
-        font.family: root.style.family
-        font.pixelSize: root.style.pixelSize
-        text: "0".repeat(root.visibleChars)
-    }
-
     Text {
         id: label
 
@@ -44,35 +35,6 @@ Item {
         font.family: root.style.family
         font.pixelSize: root.style.pixelSize
         color: root.style.color
-    }
-
-    // Slides the title back and forth when it is wider than the window, pausing at both ends.
-    SequentialAnimation {
-        running: root.overflow > 0 && Player.player?.isPlaying === true
-        loops: Animation.Infinite
-        onStopped: label.x = 0
-
-        PauseAnimation {
-            duration: 1500
-        }
-        NumberAnimation {
-            target: label
-            property: "x"
-            from: 0
-            to: -root.overflow
-            duration: root.overflow * 25
-            easing.type: Easing.Linear
-        }
-        PauseAnimation {
-            duration: 1500
-        }
-        NumberAnimation {
-            target: label
-            property: "x"
-            to: 0
-            duration: root.overflow * 25
-            easing.type: Easing.Linear
-        }
     }
 
     ClickArea {

@@ -66,6 +66,6 @@ QtObject {
         if (!player || !player.trackTitle)
             return "";
 
-        return player.trackArtist ? `${player.trackTitle} · ${player.trackArtist}` : player.trackTitle;
+        return player.trackTitle;
     }
 }
