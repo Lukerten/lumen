@@ -71,6 +71,8 @@ Item {
         x: root.outerPadding
 
         Repeater {
+            id: moduleRepeater
+
             model: root.block.modules
 
             delegate: Item {
@@ -79,15 +81,25 @@ Item {
                 required property string modelData
                 required property int index
 
+                readonly property bool moduleVisible: moduleView.item ? moduleView.item.visible : true
+                readonly property bool hasVisibleBefore: {
+                    for (let i = 0; i < cell.index; i++) {
+                        const previous = moduleRepeater.itemAt(i);
+                        if (previous && previous.moduleVisible)
+                            return true;
+                    }
+                    return false;
+                }
+                readonly property string separatorText: cell.moduleVisible && cell.hasVisibleBefore ? root.block.separator : ""
                 readonly property real moduleX: separator.implicitWidth + root.innerPadding
 
-                implicitWidth: moduleX + (moduleView.item ? moduleView.item.width : 0) + root.innerPadding
+                implicitWidth: cell.moduleVisible ? moduleX + (moduleView.item ? moduleView.item.width : 0) + root.innerPadding : 0
                 implicitHeight: Config.barHeight
 
                 Text {
                     id: separator
 
-                    text: cell.index > 0 ? root.block.separator : ""
+                    text: cell.separatorText
                     font.family: root.textStyle.family
                     font.pixelSize: root.textStyle.pixelSize
                     color: root.textStyle.color
