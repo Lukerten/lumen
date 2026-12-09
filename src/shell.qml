@@ -1,6 +1,8 @@
 import QtQuick
 import Quickshell
 import "bar"
+import "core"
+import "notify"
 
 ShellRoot {
     DockOverrides {
@@ -14,6 +16,15 @@ ShellRoot {
     BarIpc {
         overrides: dockOverrides
         visibility: barVisibility
+    }
+
+    Loader {
+        active: Config.notificationsEnable
+        sourceComponent: Component {
+            NotificationDaemon {
+                overrides: dockOverrides
+            }
+        }
     }
 
     Variants {

@@ -13,6 +13,7 @@ in {
     ./bar.nix
     ./font.nix
     ./modules.nix
+    ./notifications.nix
   ];
 
   options.programs.lumen = {

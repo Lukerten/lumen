@@ -1,0 +1,3 @@
+module notify
+NotificationDaemon 1.0 NotificationDaemon.qml
+NotificationCard 1.0 NotificationCard.qml

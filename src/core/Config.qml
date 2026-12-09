@@ -19,6 +19,23 @@ YamlFile {
     readonly property int barMargin: requireKey("bar.margin")
     readonly property string barBackground: requireKey("bar.background")
     readonly property string barColor: requireKey("bar.color")
+    // Notification config was added after the original YAML format; every
+    // accessor is optional so older config files continue to work.
+    readonly property bool notificationsEnable: optionalKey("notifications.enable") ?? false
+    readonly property string notificationsBackground: optionalKey("notifications.background") ?? "base00"
+    readonly property string notificationsColor: optionalKey("notifications.color") ?? "base05"
+    readonly property string notificationsColorUrgent: optionalKey("notifications.color-urgent") ?? "base0A"
+    readonly property string notificationsColorNormal: optionalKey("notifications.color-normal") ?? "base0B"
+    readonly property string notificationsColorLow: optionalKey("notifications.color-low") ?? "base0E"
+    readonly property string notificationsMonitor: optionalKey("notifications.monitor") ?? ""
+    readonly property string notificationsPosition: optionalKey("notifications.position") ?? "top-right"
+    readonly property int notificationsWidth: optionalKey("notifications.width") ?? 380
+    readonly property int notificationsMaxVisible: optionalKey("notifications.maxVisible") ?? 3
+    readonly property int notificationsTimeout: optionalKey("notifications.timeout") ?? 5000
+    readonly property int notificationsSpacing: optionalKey("notifications.spacing") ?? 8
+    readonly property int notificationsPadding: optionalKey("notifications.padding") ?? 14
+    readonly property int notificationsRounding: optionalKey("notifications.rounding") ?? 10
+    readonly property int notificationsMargin: optionalKey("notifications.margin") ?? 52
     readonly property var barLeft: requireKey("bar.layout.left")
     readonly property var barCenter: requireKey("bar.layout.center")
     readonly property var barRight: requireKey("bar.layout.right")
