@@ -48,8 +48,10 @@ YamlFile {
 
     readonly property string menusColor: optionalKey("menus.color") ?? "base05"
     readonly property string menusColorAccent: optionalKey("menus.color-accent") ?? "base0D"
+    readonly property string menusColorAlt: optionalKey("menus.color-alt") ?? "base04"
     readonly property string menusBackground: optionalKey("menus.background") ?? "base00"
     readonly property string menusBackgroundAccent: optionalKey("menus.background-accent") ?? "base01"
+    readonly property string menusBackgroundAlt: optionalKey("menus.background-alt") ?? "base02"
 
     // Action defaults from each module.json, exported by lumen-launch.sh.
     readonly property var moduleDefaults: parseModuleDefaults()
@@ -88,10 +90,14 @@ YamlFile {
             return menusColor;
         case "color-accent":
             return menusColorAccent;
+        case "color-alt":
+            return menusColorAlt;
         case "background":
             return menusBackground;
         case "background-accent":
             return menusBackgroundAccent;
+        case "background-alt":
+            return menusBackgroundAlt;
         default:
             return null;
         }

@@ -7,6 +7,7 @@ Menu {
 
     menuName: "calendar"
     contentPadding: root.em
+    contentRightPadding: root.em * 1.5
     screenInset: root.em * 1.5
     openingDuration: Math.max(Motion.duration, 160)
     openingScale: 0.9
@@ -53,8 +54,10 @@ Menu {
                 selectedDate: root.selectedDate
                 textColor: root.menuTextColor
                 accentColor: root.menuAccentColor
+                altColor: root.menuAltColor
                 backgroundColor: root.menuSurfaceColor
                 backgroundAccentColor: root.menuAccentSurfaceColor
+                backgroundAltColor: root.menuAltSurfaceColor
 
                 onMonthRequested: amount => root.changeMonth(amount)
                 onDateSelected: date => root.selectedDate = date

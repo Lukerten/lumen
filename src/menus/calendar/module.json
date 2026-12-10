@@ -11,6 +11,11 @@
       "default": null,
       "description": "Calendar accent color override; defaults to menus.color-accent."
     },
+    "color-alt": {
+      "type": "base16",
+      "default": null,
+      "description": "Calendar alternate text color override; defaults to menus.color-alt."
+    },
     "background": {
       "type": "base16",
       "default": null,
@@ -20,6 +25,11 @@
       "type": "base16",
       "default": null,
       "description": "Calendar accent background override; defaults to menus.background-accent."
+    },
+    "background-alt": {
+      "type": "base16",
+      "default": null,
+      "description": "Calendar alternate background override; defaults to menus.background-alt."
     }
   }
 }

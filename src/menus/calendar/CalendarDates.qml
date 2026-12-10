@@ -9,8 +9,10 @@ Item {
     property date today: new Date()
     property color textColor: Theme.palette.base05
     property color accentColor: Theme.palette.base0D
+    property color altColor: Theme.palette.base04
     property color backgroundColor: Theme.palette.base00
     property color backgroundAccentColor: Theme.palette.base01
+    property color backgroundAltColor: Theme.palette.base02
 
     signal monthRequested(int amount)
     signal dateSelected(date date)
@@ -113,7 +115,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     horizontalAlignment: Text.AlignHCenter
                     text: root.monthTitle
-                    color: Theme.palette.base06
+                    color: root.altColor
                     font.family: Config.fontFamily
                     font.pixelSize: Config.fontSizeMedium
                     font.weight: Font.DemiBold
@@ -208,7 +210,7 @@ Item {
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                         text: modelData
-                        color: index > 4 ? Theme.palette.base04 : root.textColor
+                        color: index > 4 ? root.altColor : root.textColor
                         font.family: Config.fontFamily
                         font.pixelSize: Config.fontSizeMedium
                     }
@@ -285,7 +287,7 @@ Item {
                                 width: parent.width * 0.78
                                 height: width
                                 radius: width / 2
-                                color: dayCell.isSelected ? root.accentColor : dayCell.hovered ? root.backgroundAccentColor : "transparent"
+                                color: dayCell.isSelected ? root.accentColor : dayCell.hovered ? root.backgroundAltColor : "transparent"
                                 border.width: dayCell.isToday && !dayCell.isSelected ? Math.max(1, root.em / 14) : 0
                                 border.color: root.accentColor
                             }
@@ -295,7 +297,7 @@ Item {
                                 horizontalAlignment: Text.AlignHCenter
                                 verticalAlignment: Text.AlignVCenter
                                 text: dayCell.modelData.day
-                                color: dayCell.isSelected ? root.backgroundColor : !dayCell.modelData.inMonth ? Theme.palette.base03 : root.textColor
+                                color: dayCell.isSelected ? root.backgroundColor : !dayCell.modelData.inMonth ? root.altColor : root.textColor
                                 font.family: Config.fontFamily
                                 font.pixelSize: Config.fontSizeMedium
                             }

@@ -34,8 +34,10 @@ in {
         {
           color = globalOption "base05";
           color-accent = globalOption "base0D";
+          color-alt = globalOption "base04";
           background = globalOption "base00";
           background-accent = globalOption "base01";
+          background-alt = globalOption "base02";
         }
         // mapAttrs menuOption (mapAttrs (_: menu: menu.config) discovered);
     };

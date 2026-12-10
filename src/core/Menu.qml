@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Wayland
 
 PanelWindow {
     id: root
@@ -11,6 +12,7 @@ PanelWindow {
     property string screenName: Compositor.focusedMonitorName
     property bool opened: false
     property real contentPadding: 18
+    property real contentRightPadding: contentPadding
     property real emptyWidth: 360
     property real emptyHeight: 240
     property real screenInset: 24
@@ -23,15 +25,19 @@ PanelWindow {
     readonly property bool barDocked: root.barWindow?.docked ?? true
     readonly property string menuColorSlot: Config.menuOption(root.menuName, "color")
     readonly property string menuColorAccentSlot: Config.menuOption(root.menuName, "color-accent")
+    readonly property string menuColorAltSlot: Config.menuOption(root.menuName, "color-alt")
     readonly property string menuBackgroundSlot: Config.menuOption(root.menuName, "background")
     readonly property string menuBackgroundAccentSlot: Config.menuOption(root.menuName, "background-accent")
+    readonly property string menuBackgroundAltSlot: Config.menuOption(root.menuName, "background-alt")
     readonly property color menuTextColor: Theme.palette[root.menuColorSlot]
     readonly property color menuAccentColor: Theme.palette[root.menuColorAccentSlot]
+    readonly property color menuAltColor: Theme.palette[root.menuColorAltSlot]
     readonly property color menuSurfaceColor: Theme.palette[root.menuBackgroundSlot]
     readonly property color menuAccentSurfaceColor: Theme.palette[root.menuBackgroundAccentSlot]
+    readonly property color menuAltSurfaceColor: Theme.palette[root.menuBackgroundAltSlot]
     readonly property real availableWidth: Math.max(1, (root.barWindow?.screen?.width ?? root.screen?.width ?? 0) - root.screenInset * 2)
     readonly property real availableHeight: Math.max(1, (root.barWindow?.screen?.height ?? root.screen?.height ?? 0) - root.screenInset * 2)
-    readonly property real requestedWidth: contentItem.children.length > 0 ? contentItem.children[0].implicitWidth + root.contentPadding * 2 : root.emptyWidth
+    readonly property real requestedWidth: contentItem.children.length > 0 ? contentItem.children[0].implicitWidth + root.contentPadding + root.contentRightPadding : root.emptyWidth
     readonly property real requestedHeight: contentItem.children.length > 0 ? contentItem.children[0].implicitHeight + root.contentPadding * 2 : root.emptyHeight
 
     implicitWidth: Math.min(root.requestedWidth, root.availableWidth)
@@ -41,6 +47,7 @@ PanelWindow {
     focusable: true
     aboveWindows: true
     exclusiveZone: 0
+    WlrLayershell.namespace: "lumen-menu"
     color: "transparent"
 
     anchors {
@@ -142,7 +149,7 @@ PanelWindow {
 
             x: root.contentPadding
             y: root.contentPadding
-            width: Math.max(0, root.width - root.contentPadding * 2)
+            width: Math.max(0, root.width - root.contentPadding - root.contentRightPadding)
             height: Math.max(0, root.height - root.contentPadding * 2)
         }
 
