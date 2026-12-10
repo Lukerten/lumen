@@ -1,0 +1,25 @@
+{
+  "slug": "calendar",
+  "config": {
+    "color": {
+      "type": "base16",
+      "default": null,
+      "description": "Calendar text color override; defaults to menus.color."
+    },
+    "color-accent": {
+      "type": "base16",
+      "default": null,
+      "description": "Calendar accent color override; defaults to menus.color-accent."
+    },
+    "background": {
+      "type": "base16",
+      "default": null,
+      "description": "Calendar background override; defaults to menus.background."
+    },
+    "background-accent": {
+      "type": "base16",
+      "default": null,
+      "description": "Calendar accent background override; defaults to menus.background-accent."
+    }
+  }
+}

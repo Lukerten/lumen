@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import "../../core"
+import "../../menus"
 
 Text {
     id: root
@@ -34,8 +35,15 @@ Text {
         text: root.text
     }
 
+    CalendarMenu {
+        id: calendarMenu
+
+        screenName: root.monitorName
+    }
+
     ClickArea {
         anchors.fill: parent
         moduleName: "clock"
+        leftBuiltIn: () => calendarMenu.toggle()
     }
 }

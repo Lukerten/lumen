@@ -26,6 +26,7 @@ Item {
         root.menu = handle;
         root.title = heading;
         root.titleIcon = icon;
+        PopupCoordinator.claim(root);
         ContextMenus.claim(root);
         root.shown = true;
     }
@@ -33,6 +34,7 @@ Item {
     function close() {
         root.shown = false;
         ContextMenus.release(root);
+        PopupCoordinator.release(root);
     }
 
     function toggle(item, handle, heading, icon) {

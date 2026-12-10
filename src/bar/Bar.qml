@@ -15,6 +15,7 @@ PanelWindow {
     readonly property bool autoDocked: Compositor.autoDocks(root.monitor)
     readonly property bool docked: overrides.isDocked(root.screen.name, autoDocked)
     readonly property real moduleMaxWidth: root.width / 4
+    readonly property var menuAnchorItem: body
 
     readonly property var sides: ({
             bodyWidth: body.width,
@@ -49,6 +50,9 @@ PanelWindow {
     mask: Region {
         item: body
     }
+
+    Component.onCompleted: MenuPlacement.registerBar(root)
+    Component.onDestruction: MenuPlacement.unregisterBar(root)
 
     // Each bar attaches its own inhibitor, so the bar window is what the compositor sees.
     IdleInhibitor {

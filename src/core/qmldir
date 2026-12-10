@@ -9,6 +9,11 @@ singleton Actions 1.0 services/Actions.qml
 singleton Audio 1.0 services/Audio.qml
 singleton ContextMenus 1.0 services/ContextMenus.qml
 singleton Player 1.0 services/Player.qml
+singleton MenuPlacement 1.0 MenuPlacement.qml
 ContextMenu 1.0 ContextMenu.qml
+Menu 1.0 Menu.qml
+MenuIpc 1.0 MenuIpc.qml
+singleton PopupCoordinator 1.0 PopupCoordinator.qml
+ScrollArea 1.0 ScrollArea.qml
 YamlFile 1.0 YamlFile.qml
 ClickArea 1.0 ClickArea.qml

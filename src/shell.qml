@@ -18,6 +18,8 @@ ShellRoot {
         visibility: barVisibility
     }
 
+    MenuIpc {}
+
     Loader {
         active: Config.notificationsEnable
         sourceComponent: Component {

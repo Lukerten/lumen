@@ -46,6 +46,11 @@ YamlFile {
     readonly property int fontSizeSmall: Math.round(fontSizeMedium / 2)
     readonly property int fontSizeLarge: Math.round(fontSizeMedium * 1.5)
 
+    readonly property string menusColor: optionalKey("menus.color") ?? "base05"
+    readonly property string menusColorAccent: optionalKey("menus.color-accent") ?? "base0D"
+    readonly property string menusBackground: optionalKey("menus.background") ?? "base00"
+    readonly property string menusBackgroundAccent: optionalKey("menus.background-accent") ?? "base01"
+
     // Action defaults from each module.json, exported by lumen-launch.sh.
     readonly property var moduleDefaults: parseModuleDefaults()
 
@@ -71,5 +76,24 @@ YamlFile {
 
     function moduleAction(slug, option) {
         return moduleOption(slug, option);
+    }
+
+    function menuOption(slug, option) {
+        const override = optionalKey("menus." + slug + "." + option);
+        if (override !== null)
+            return override;
+
+        switch (option) {
+        case "color":
+            return menusColor;
+        case "color-accent":
+            return menusColorAccent;
+        case "background":
+            return menusBackground;
+        case "background-accent":
+            return menusBackgroundAccent;
+        default:
+            return null;
+        }
     }
 }

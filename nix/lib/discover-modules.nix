@@ -1,6 +1,9 @@
-{lib}:
+{
+  lib,
+  directory ? ../../src/modules,
+}:
 with lib; let
-  moduleDir = ../../src/modules;
+  moduleDir = directory;
 
   folderNames = attrNames (filterAttrs (name: type: type == "directory" && pathExists (moduleDir + "/${name}/module.json")) (builtins.readDir moduleDir));
 

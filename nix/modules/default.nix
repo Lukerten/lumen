@@ -12,6 +12,7 @@ in {
   imports = [
     ./bar.nix
     ./font.nix
+    ./menus.nix
     ./modules.nix
     ./notifications.nix
   ];
