@@ -1,20 +1,6 @@
-{
-  lib,
-  stdenvNoCC,
-  bash,
-  yq-go,
-  quickshell,
-  dbus,
-  wireplumber,
-  power-profiles-daemon,
-  networkmanager,
-  bluez,
-  playerctl,
-  python3,
-  writeShellScriptBin,
-  systemd,
-  khal,
-}: let
+{pkgs, ...}: let
+  inherit (pkgs) bash bluez dbus khal lib networkmanager playerctl power-profiles-daemon python3 stdenvNoCC systemd wireplumber writeShellScriptBin yq-go quickshell;
+
   calendarEvents = writeShellScriptBin "lumen-calendar-events" ''
     exec ${python3}/bin/python3 ${../scripts/calendar-events.py} "$@"
   '';

@@ -7,7 +7,7 @@
 with lib; let
   cfg = config.programs.lumen;
   mkConfig = (pkgs.formats.yaml {}).generate;
-  inherit ((import ../lib {inherit lib;})) pruneConfig;
+  inherit ((import ../../../lib {inherit lib;})) pruneConfig;
 in {
   imports = [
     ./bar.nix
@@ -22,7 +22,7 @@ in {
 
     package = mkOption {
       type = types.package;
-      default = pkgs.callPackage ../package.nix {};
+      default = pkgs.callPackage ../../../package-impl.nix {};
     };
 
     colorscheme = mkOption {

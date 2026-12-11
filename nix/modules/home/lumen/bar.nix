@@ -1,6 +1,6 @@
 {lib, ...}:
 with lib; let
-  inherit ((import ../lib {inherit lib;}).types) base16Slot;
+  inherit ((import ../../../lib {inherit lib;}).types) base16Slot;
 
   blockOptions = {
     separator = mkOption {

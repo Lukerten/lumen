@@ -1,6 +1,6 @@
 {lib, ...}:
 with lib; let
-  lumenLib = import ../lib {inherit lib;};
+  lumenLib = import ../../../lib {inherit lib;};
   typeFor = lumenLib.types.byName;
   discovered = lumenLib.discoverMenus.modules;
 

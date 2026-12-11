@@ -1,6 +1,6 @@
 {lib, ...}:
 with lib; let
-  base16Slot = (import ../lib {inherit lib;}).types.base16Slot;
+  base16Slot = (import ../../../lib {inherit lib;}).types.base16Slot;
 in {
   options.programs.lumen.config.notifications = {
     enable = mkOption {

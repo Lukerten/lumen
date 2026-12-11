@@ -25,7 +25,7 @@ let
           };
         };
       })
-      (import "${flake.outPath}/nix/modules")
+      flake.homeManagerModules.default
       {programs.lumen.enable = true;}
     ];
   };
