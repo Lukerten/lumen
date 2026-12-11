@@ -22,7 +22,6 @@ in
         pkgs.cargo
         pkgs.rustc
         pkgs.rustfmt
-        perSystem.self.lumen-calendar
       ]
       ++ hooks.enabledPackages;
   }
