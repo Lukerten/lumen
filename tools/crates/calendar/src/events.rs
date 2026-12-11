@@ -13,9 +13,6 @@ use crate::{
     source::{collect_ics_files, property_text},
 };
 
-/// Reads `.ics` files recursively and returns occurrences overlapping `range`
-/// on each event's calendar clock.
-/// A bad file is reported as a warning while other files continue to be read.
 pub fn events_in_range(directory: &Path, range: DateRange) -> Result<QueryResult, std::io::Error> {
     let mut files = Vec::new();
     let mut result = QueryResult::default();
