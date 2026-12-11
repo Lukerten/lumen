@@ -16,17 +16,18 @@ fn scans_recursively_and_expands_calendar_semantics() {
     let result = events_in_range(&fixture_directory(), range).unwrap();
 
     assert_eq!(result.warnings.len(), 1);
-    assert_eq!(result.events.len(), 4);
+    assert_eq!(result.events.len(), 5);
     assert_eq!(result.events[0].start, "2026-03-02T14:00:00Z");
     assert_eq!(result.events[1].start, "2026-03-10");
     assert_eq!(result.events[1].end, "2026-03-11");
     assert!(result.events[1].all_day);
-    assert_eq!(result.events[2].start, "2026-03-16T13:00:00Z");
+    assert_eq!(result.events[2].start, "2026-03-15T03:30:00Z");
+    assert_eq!(result.events[3].start, "2026-03-16T13:00:00Z");
     assert_eq!(
-        result.events[2].timezone.as_deref(),
+        result.events[3].timezone.as_deref(),
         Some("America/New_York")
     );
-    assert_eq!(result.events[3].start, "2026-03-23T13:00:00Z");
+    assert_eq!(result.events[4].start, "2026-03-23T13:00:00Z");
     assert_eq!(result.events[0].title, "Weekly meeting");
 }
 
@@ -52,7 +53,34 @@ fn agenda_groups_entries_by_local_calendar_date() {
     assert_eq!(result.days["2026-03-02"][0].time, "09:00");
     assert_eq!(result.days["2026-03-10"][0].time, "All day");
     assert_eq!(result.days["2026-03-16"][0].title, "Weekly meeting");
+    assert_eq!(result.days["2026-03-14"][0].time, "23:30");
     assert_eq!(result.warnings.len(), 1);
+}
+
+#[test]
+fn local_date_range_includes_late_events_on_its_last_day() {
+    let range = DateRange::new(date("2026-03-14"), date("2026-03-14")).unwrap();
+    let result = events_in_range(&fixture_directory(), range).unwrap();
+
+    assert_eq!(result.events.len(), 1);
+    assert_eq!(result.events[0].start, "2026-03-15T03:30:00Z");
+
+    let agenda = agenda_in_range(&fixture_directory(), date("2026-02-01")).unwrap();
+    assert_eq!(agenda.days["2026-03-14"][0].time, "23:30");
+}
+
+#[test]
+fn local_date_range_includes_early_events_on_its_first_day() {
+    let directory =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/positive-offset");
+    let range = DateRange::new(date("2026-03-14"), date("2026-03-14")).unwrap();
+    let result = events_in_range(&directory, range).unwrap();
+
+    assert_eq!(result.events.len(), 1);
+    assert_eq!(result.events[0].start, "2026-03-13T10:30:00Z");
+
+    let agenda = agenda_in_range(&directory, date("2026-03-14")).unwrap();
+    assert_eq!(agenda.days["2026-03-14"][0].time, "00:30");
 }
 
 #[test]
@@ -72,4 +100,22 @@ fn details_lookup_returns_master_metadata_by_uid() {
     assert_eq!(details.title.as_deref(), Some("Weekly meeting"));
     assert_eq!(details.uid, "weekly@example.test");
     assert_eq!(result.warnings.len(), 1);
+}
+
+#[test]
+fn moved_recurrence_exception_uses_its_effective_local_start_in_agenda() {
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/moved");
+    let range = DateRange::new(date("2026-03-10"), date("2026-03-15")).unwrap();
+    let query = events_in_range(&directory, range).unwrap();
+
+    assert!(
+        query
+            .events
+            .iter()
+            .any(|event| event.start == "2026-03-14T19:00:00Z")
+    );
+
+    let agenda = agenda_in_range(&directory, date("2026-03-10")).unwrap();
+    assert!(!agenda.days.contains_key("2026-03-11"));
+    assert_eq!(agenda.days["2026-03-14"][0].time, "15:00");
 }

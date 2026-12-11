@@ -13,7 +13,8 @@ use crate::{
     source::{collect_ics_files, property_text},
 };
 
-/// Reads `.ics` files recursively and returns occurrences overlapping `range`.
+/// Reads `.ics` files recursively and returns occurrences overlapping `range`
+/// on each event's calendar clock.
 /// A bad file is reported as a warning while other files continue to be read.
 pub fn events_in_range(directory: &Path, range: DateRange) -> Result<QueryResult, std::io::Error> {
     let mut files = Vec::new();
@@ -22,6 +23,8 @@ pub fn events_in_range(directory: &Path, range: DateRange) -> Result<QueryResult
     files.sort();
 
     let (from, until) = range.seconds();
+    let from = from.saturating_sub(2 * 86_400);
+    let until = until.saturating_add(2 * 86_400);
     let mut events = Vec::new();
     for path in files {
         let contents = match fs::read(&path) {
@@ -36,7 +39,7 @@ pub fn events_in_range(directory: &Path, range: DateRange) -> Result<QueryResult
             match parsed {
                 Ok(calendar) => {
                     let decoded = calendar.decode();
-                    collect_calendar_events(&decoded, from, until, &mut events);
+                    collect_calendar_events(&decoded, range, from, until, &mut events);
                 }
                 Err(error) => result.warnings.push(format!("{}: {error}", path.display())),
             }
@@ -50,6 +53,7 @@ pub fn events_in_range(directory: &Path, range: DateRange) -> Result<QueryResult
 
 fn collect_calendar_events(
     calendar: &Ical<'_>,
+    range: DateRange,
     from: i64,
     until: i64,
     events: &mut Vec<(i64, EventOccurrence)>,
@@ -90,27 +94,42 @@ fn collect_calendar_events(
                     recurrence,
                     property_text(component, "SUMMARY").map(str::to_owned),
                     is_cancelled(component),
+                    timezone_id(component),
                 ))
             })
             .collect::<Vec<_>>();
         let base_title = property_text(master, "SUMMARY")
             .unwrap_or("(untitled event)")
             .to_owned();
-        let timezone = timezone_id(master);
+        let master_timezone = timezone_id(master);
 
         for occurrence in timeline.expand(from, until) {
             let override_info = overrides
                 .iter()
-                .find(|(recurrence, _, _)| recurrence.id == occurrence.id);
-            if override_info.is_some_and(|(_, _, cancelled)| *cancelled) {
+                .find(|(recurrence, _, _, _)| recurrence.id == occurrence.id);
+            if override_info.is_some_and(|(_, _, cancelled, _)| *cancelled) {
                 continue;
             }
 
             let title = override_info
-                .and_then(|(_, title, _)| title.clone())
+                .and_then(|(_, title, _, _)| title.clone())
                 .unwrap_or_else(|| base_title.clone());
-            let local_date = Date::from_civil(occurrence.id);
-            let local_last_date = last_local_date(occurrence, local_date);
+            let timezone = override_info
+                .and_then(|(_, _, _, timezone)| timezone.as_deref())
+                .or(master_timezone.as_deref());
+            let zone = timezone.and_then(|id| zones.iter().find(|zone| zone.id == id));
+            let local_start = local_datetime(occurrence.start, zone);
+            let local_date = Date::from_civil(local_start);
+            let last_instant = if occurrence.end > occurrence.start {
+                occurrence.end - 1
+            } else {
+                occurrence.start
+            };
+            let local_last_date = Date::from_civil(local_datetime(last_instant, zone));
+            if !range.overlaps_local_dates(local_date, local_last_date) {
+                continue;
+            }
+
             events.push((
                 occurrence.start,
                 EventOccurrence {
@@ -120,10 +139,10 @@ fn collect_calendar_events(
                     end: format_time(occurrence.end, occurrence.date, occurrence.floating),
                     all_day: occurrence.date,
                     floating: occurrence.floating,
-                    timezone: timezone.clone(),
+                    timezone: timezone.map(str::to_owned),
                     local_date,
                     local_time: (!occurrence.date)
-                        .then(|| format!("{:02}:{:02}", occurrence.id.hour, occurrence.id.minute)),
+                        .then(|| format!("{:02}:{:02}", local_start.hour, local_start.minute)),
                     local_last_date,
                 },
             ));
@@ -131,22 +150,11 @@ fn collect_calendar_events(
     }
 }
 
-fn last_local_date(occurrence: ical::recur::instant::IcalRecurInstant, start: Date) -> Date {
-    let duration = occurrence.end.saturating_sub(occurrence.start).max(0);
-    let local_seconds = i64::from(occurrence.id.hour) * 3600
-        + i64::from(occurrence.id.minute) * 60
-        + i64::from(occurrence.id.second);
-    let day_offset = if occurrence.date {
-        duration
-            .saturating_add(86_399)
-            .div_euclid(86_400)
-            .saturating_sub(1)
-    } else if duration == 0 {
-        0
-    } else {
-        (local_seconds + duration - 1).div_euclid(86_400)
-    } as usize;
-    start.add_days(day_offset).unwrap_or(start)
+fn local_datetime(seconds: i64, zone: Option<&IcalTz>) -> IcalRecurDateTime {
+    zone.map_or_else(
+        || IcalRecurDateTime::from_seconds(seconds),
+        |zone| zone.local(seconds),
+    )
 }
 
 fn timezone_id(component: &ical::component::IcalComponent<'_>) -> Option<String> {

@@ -132,4 +132,8 @@ impl DateRange {
             self.through.next().unwrap().as_recur_date().seconds(),
         )
     }
+
+    pub(crate) fn overlaps_local_dates(self, first: Date, last: Date) -> bool {
+        first <= self.through && last >= self.from
+    }
 }
