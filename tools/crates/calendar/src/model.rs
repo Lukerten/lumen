@@ -1,0 +1,57 @@
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
+use crate::Date;
+
+#[derive(Debug, Serialize)]
+pub struct EventOccurrence {
+    pub uid: String,
+    pub title: String,
+    pub start: String,
+    pub end: String,
+    pub all_day: bool,
+    pub floating: bool,
+    pub timezone: Option<String>,
+    #[serde(skip)]
+    pub(crate) local_date: Date,
+    #[serde(skip)]
+    pub(crate) local_time: Option<String>,
+    #[serde(skip)]
+    pub(crate) local_last_date: Date,
+}
+
+#[derive(Debug, Default)]
+pub struct QueryResult {
+    pub events: Vec<EventOccurrence>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AgendaEntry {
+    pub title: String,
+    pub time: String,
+}
+
+#[derive(Debug, Default)]
+pub struct AgendaResult {
+    pub days: BTreeMap<String, Vec<AgendaEntry>>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EventDetails {
+    pub uid: String,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub location: Option<String>,
+    pub organizer: Option<String>,
+    pub url: Option<String>,
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Default)]
+pub struct DetailsResult {
+    pub details: Option<EventDetails>,
+    pub warnings: Vec<String>,
+}

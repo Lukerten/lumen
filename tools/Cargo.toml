@@ -1,0 +1,7 @@
+[workspace]
+members = ["crates/calendar"]
+resolver = "3"
+
+[workspace.dependencies]
+ical-rs = "0.7.3"
+serde = { version = "1", features = ["derive"] }
