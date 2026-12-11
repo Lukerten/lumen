@@ -27,7 +27,7 @@ Item {
         pending = false;
         requestFirstDay = firstDay;
         readStatus = "";
-        reader.exec(["lumen-calendar-events", firstDay]);
+        reader.exec(["lumen-calendar", "agenda", "--date", firstDay]);
     }
 
     function syncNow() {
