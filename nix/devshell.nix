@@ -19,6 +19,9 @@ in
       [
         pkgs.quickshell
         pkgs.yq-go
+        pkgs.cargo
+        pkgs.rustc
+        pkgs.rustfmt
         perSystem.self.default.calendarEvents
       ]
       ++ hooks.enabledPackages;
