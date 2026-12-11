@@ -4,7 +4,7 @@ use ical::tree::cst::IcalCst;
 
 use crate::{
     DetailsResult, EventDetails,
-    source::{collect_ics_files, property_text},
+    source::{collect_direct_ics_files, collect_ics_files, property_text},
 };
 
 pub fn event_details(directory: &Path, uid: &str) -> Result<DetailsResult, std::io::Error> {
@@ -13,6 +13,22 @@ pub fn event_details(directory: &Path, uid: &str) -> Result<DetailsResult, std::
     collect_ics_files(directory, &mut files, &mut result.warnings)?;
     files.sort();
 
+    find_event_details(files, uid, result)
+}
+
+pub(crate) fn calendar_event_details(
+    directory: &Path,
+    uid: &str,
+) -> Result<DetailsResult, std::io::Error> {
+    let files = collect_direct_ics_files(directory)?;
+    find_event_details(files, uid, DetailsResult::default())
+}
+
+fn find_event_details(
+    files: Vec<std::path::PathBuf>,
+    uid: &str,
+    mut result: DetailsResult,
+) -> Result<DetailsResult, std::io::Error> {
     for path in files {
         let contents = match fs::read(&path) {
             Ok(contents) => contents,

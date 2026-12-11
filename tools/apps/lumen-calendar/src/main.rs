@@ -4,32 +4,58 @@ use std::{
     path::PathBuf,
 };
 
-use calendar::{Date, DateRange, agenda_in_range, event_details, events_in_range};
-use clap::{Parser, Subcommand};
+use calendar::{
+    Calendar, CalendarEventOccurrence, Date, DateRange, calendar_event_details, discover_calendars,
+    events_in_calendars,
+};
+use clap::{Args as ClapArgs, Parser, Subcommand};
 
 #[derive(Debug, Parser)]
-#[command(version, about = "Read calendar events from ~/Calendars")]
+#[command(version, about = "Read local calendar files")]
 struct Args {
+    /// Calendar root directory (defaults to ~/Calendars).
+    #[arg(long, global = true)]
+    root: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
 }
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    Calendars {
+        #[command(subcommand)]
+        command: CalendarCommand,
+    },
     Events {
-        #[arg(long, value_name = "YYYY-MM-DD")]
-        from: Date,
-        #[arg(long, value_name = "YYYY-MM-DD")]
-        to: Date,
+        #[command(subcommand)]
+        command: EventCommand,
     },
-    Agenda {
-        #[arg(long, value_name = "YYYY-MM-DD")]
-        date: Date,
-    },
-    Details {
+}
+
+#[derive(Debug, Subcommand)]
+enum CalendarCommand {
+    List,
+}
+
+#[derive(Debug, Subcommand)]
+enum EventCommand {
+    List(EventListArgs),
+    Show {
+        #[arg(long, value_name = "ID")]
+        calendar: String,
         #[arg(long, value_name = "UID")]
-        event: String,
+        uid: String,
     },
+}
+
+#[derive(Debug, ClapArgs)]
+struct EventListArgs {
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    from: Date,
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    to: Option<Date>,
+    #[arg(long = "calendar", value_name = "ID")]
+    calendars: Vec<String>,
 }
 
 fn main() {
@@ -41,30 +67,44 @@ fn main() {
 
 fn run() -> Result<(), Box<dyn Error>> {
     let args = Args::parse();
-    let home = std::env::var_os("HOME")
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))?;
-    let calendars = PathBuf::from(home).join("Calendars");
+    let root = match args.root {
+        Some(root) => root,
+        None => {
+            let home = std::env::var_os("HOME")
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))?;
+            PathBuf::from(home).join("Calendars")
+        }
+    };
+
     match args.command {
-        Command::Events { from, to } => {
-            let range = DateRange::new(from, to)?;
-            let result = events_in_range(&calendars, range)?;
+        Command::Calendars {
+            command: CalendarCommand::List,
+        } => {
+            let result = discover_calendars(&root)?;
+            print_warnings(result.warnings);
+            write_json(&CalendarsOutput {
+                calendars: result.calendars,
+            })?;
+        }
+        Command::Events {
+            command: EventCommand::List(list),
+        } => {
+            let range = DateRange::new(list.from, list.to.unwrap_or(list.from))?;
+            let result = events_in_calendars(&root, range, &list.calendars)?;
+            print_warnings(result.warnings);
             write_json(&EventsOutput {
                 events: result.events,
             })?;
-            print_warnings(result.warnings);
         }
-        Command::Agenda { date } => {
-            let result = agenda_in_range(&calendars, date)?;
-            write_json(&AgendaOutput { days: result.days })?;
-            print_warnings(result.warnings);
-        }
-        Command::Details { event } => {
-            let result = event_details(&calendars, &event)?;
+        Command::Events {
+            command: EventCommand::Show { calendar, uid },
+        } => {
+            let result = calendar_event_details(&root, &calendar, &uid)?;
             print_warnings(result.warnings);
             let details = result.details.ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::NotFound,
-                    format!("event UID {event:?} not found"),
+                    format!("event UID {uid:?} not found in calendar {calendar:?}"),
                 )
             })?;
             write_json(&details)?;
@@ -74,13 +114,13 @@ fn run() -> Result<(), Box<dyn Error>> {
 }
 
 #[derive(serde::Serialize)]
-struct AgendaOutput {
-    days: std::collections::BTreeMap<String, Vec<calendar::AgendaEntry>>,
+struct CalendarsOutput {
+    calendars: Vec<Calendar>,
 }
 
 #[derive(serde::Serialize)]
 struct EventsOutput {
-    events: Vec<calendar::EventOccurrence>,
+    events: Vec<CalendarEventOccurrence>,
 }
 
 fn write_json(value: &impl serde::Serialize) -> Result<(), Box<dyn Error>> {

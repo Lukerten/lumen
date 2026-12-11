@@ -42,6 +42,23 @@ pub(crate) fn collect_ics_files(
     Ok(())
 }
 
+pub(crate) fn collect_direct_ics_files(directory: &Path) -> Result<Vec<PathBuf>, std::io::Error> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_file()
+            && path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("ics"))
+        {
+            files.push(path);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
 pub(crate) fn property_text<'a>(component: &'a IcalComponent<'_>, name: &str) -> Option<&'a str> {
     component
         .props
