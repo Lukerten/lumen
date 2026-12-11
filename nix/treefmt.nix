@@ -6,6 +6,7 @@
     deadnix.enable = true;
     statix.enable = true;
     qmlformat.enable = true;
+    rustfmt.enable = true;
     shfmt.enable = true;
     shellcheck.enable = true;
   };
