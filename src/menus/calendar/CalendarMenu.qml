@@ -85,15 +85,11 @@ Menu {
 
                 width: implicitWidth
                 height: parent.height
-                date: root.selectedDate
                 events: source.days[Qt.formatDate(root.selectedDate, "yyyy-MM-dd")] ?? []
-                status: source.readStatus || source.syncStatus
+                status: source.readStatus
                 loading: source.loading && !source.days[Qt.formatDate(root.selectedDate, "yyyy-MM-dd")]
-                syncing: source.syncing
-                onSyncRequested: source.syncNow()
                 textColor: root.menuTextColor
                 accentColor: root.menuAccentColor
-                backgroundAccentColor: root.menuAccentSurfaceColor
             }
         }
     }

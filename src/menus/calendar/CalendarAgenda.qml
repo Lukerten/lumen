@@ -12,8 +12,6 @@ Item {
     property bool loaded: false
     property string loadedFirstDay: ""
     property string requestFirstDay: ""
-    property string syncStatus: ""
-    readonly property bool syncing: sync.running
     property bool pending: false
 
     function refresh(force = false) {
@@ -28,13 +26,6 @@ Item {
         requestFirstDay = firstDay;
         readStatus = "";
         reader.exec(["lumen-calendar", "agenda", "--date", firstDay]);
-    }
-
-    function syncNow() {
-        if (!sync.running) {
-            syncStatus = "";
-            sync.running = true;
-        }
     }
 
     Component.onCompleted: Qt.callLater(() => refresh(true))
@@ -65,17 +56,6 @@ Item {
             root.loaded = true;
             root.loadedFirstDay = root.requestFirstDay;
             root.readStatus = "";
-        }
-    }
-
-    Process {
-        id: sync
-        command: ["systemctl", "--user", "start", "vdirsyncer.service"]
-        onExited: (code, status) => {
-            const ok = code === 0 && status === 0;
-            root.syncStatus = ok ? "" : "Sync failed";
-            if (ok)
-                root.refresh(true);
         }
     }
 }
