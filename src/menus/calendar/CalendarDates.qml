@@ -7,6 +7,7 @@ Item {
     property date currentMonth: new Date()
     property date selectedDate: new Date()
     property date today: new Date()
+    property var eventsByDay: ({})
     property color textColor: Theme.palette.base05
     property color accentColor: Theme.palette.base0D
     property color altColor: Theme.palette.base04
@@ -20,8 +21,7 @@ Item {
 
     readonly property real em: Config.fontSizeMedium
     readonly property real cellSize: root.em * 3.2
-    readonly property real weekNumberWidth: root.em * 3.2
-    readonly property real calendarWidth: root.weekNumberWidth + root.cellSize * 7
+    readonly property real calendarWidth: root.cellSize * 7
     readonly property real gap: root.em * 0.75
     readonly property real headerHeight: root.em * 2.8
     readonly property real weekdayHeight: root.em * 2.4
@@ -45,35 +45,15 @@ Item {
         }
         return days;
     }
-    readonly property var calendarWeeks: {
-        const weeks = [];
-        for (let week = 0; week < 6; week++)
-            weeks.push(root.weekNumberForDate(root.calendarDays[week * 7].date));
-        return weeks;
-    }
 
     implicitWidth: root.calendarWidth
     implicitHeight: root.headerHeight + root.gap + root.bodyHeight
-
-    function weekNumberForDate(date) {
-        const utcDate = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-        const dayNumber = utcDate.getUTCDay() || 7;
-        utcDate.setUTCDate(utcDate.getUTCDate() + 4 - dayNumber);
-        const yearStart = new Date(Date.UTC(utcDate.getUTCFullYear(), 0, 1));
-        return Math.ceil(((utcDate - yearStart) / 86400000 + 1) / 7);
-    }
-
-    function dateKey(date) {
-        return date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate();
-    }
 
     Column {
         anchors.fill: parent
         spacing: root.gap
 
         Rectangle {
-            id: heading
-
             width: parent.width
             height: root.headerHeight
             radius: Config.barRounding
@@ -185,20 +165,6 @@ Item {
                 height: root.weekdayHeight
                 spacing: 0
 
-                Item {
-                    width: root.weekNumberWidth
-                    height: parent.height
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "KW"
-                        color: root.textColor
-                        font.family: Config.fontFamily
-                        font.pixelSize: Config.fontSizeMedium
-                        font.weight: Font.DemiBold
-                    }
-                }
-
                 Repeater {
                     model: root.weekdays
 
@@ -221,45 +187,6 @@ Item {
                 width: parent.width
                 height: root.gridHeight
                 spacing: 0
-
-                Column {
-                    width: root.weekNumberWidth
-                    height: parent.height
-
-                    Repeater {
-                        model: root.calendarWeeks
-
-                        delegate: Item {
-                            id: weekNumberCell
-                            required property int modelData
-                            required property int index
-
-                            width: root.weekNumberWidth
-                            height: root.cellSize
-
-                            readonly property var firstDate: root.calendarDays[index * 7].date
-                            readonly property var lastDate: root.calendarDays[index * 7 + 6].date
-                            readonly property bool isCurrentWeek: root.dateKey(root.today) >= root.dateKey(firstDate) && root.dateKey(root.today) <= root.dateKey(lastDate)
-
-                            Rectangle {
-                                anchors.centerIn: parent
-                                width: root.em * 2.4
-                                height: root.em * 1.8
-                                radius: height / 2
-                                color: weekNumberCell.isCurrentWeek ? root.backgroundAccentColor : "transparent"
-                            }
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: weekNumberCell.modelData
-                                color: weekNumberCell.isCurrentWeek ? root.accentColor : root.textColor
-                                font.family: Config.fontFamily
-                                font.pixelSize: Config.fontSizeMedium
-                                font.weight: weekNumberCell.isCurrentWeek ? Font.DemiBold : Font.Normal
-                            }
-                        }
-                    }
-                }
 
                 Item {
                     width: root.cellSize * 7
@@ -300,6 +227,17 @@ Item {
                                 color: dayCell.isSelected ? root.backgroundColor : !dayCell.modelData.inMonth ? root.altColor : root.textColor
                                 font.family: Config.fontFamily
                                 font.pixelSize: Config.fontSizeMedium
+                            }
+
+                            Rectangle {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: root.em * 0.25
+                                width: Math.max(3, root.em / 4)
+                                height: width
+                                radius: width / 2
+                                color: dayCell.isSelected ? root.backgroundColor : root.accentColor
+                                visible: !!root.eventsByDay[Qt.formatDate(dayCell.modelData.date, "yyyy-MM-dd")]
                             }
 
                             MouseArea {

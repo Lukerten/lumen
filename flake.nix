@@ -44,6 +44,7 @@
             [
               pkgs.quickshell
               pkgs.yq-go
+              config.packages.default.calendarEvents
             ]
             ++ config.pre-commit.settings.enabledPackages;
         };

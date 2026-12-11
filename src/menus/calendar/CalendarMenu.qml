@@ -26,7 +26,12 @@ Menu {
 
     function changeMonth(amount) {
         root.currentMonth = new Date(root.currentMonth.getFullYear(), root.currentMonth.getMonth() + amount, 1);
+        if (root.selectedDate.getMonth() !== root.currentMonth.getMonth() || root.selectedDate.getFullYear() !== root.currentMonth.getFullYear())
+            root.selectedDate = root.currentMonth;
     }
+
+    onOpenedChanged: if (opened)
+        goToToday()
 
     function goToToday() {
         const today = new Date();
@@ -35,11 +40,15 @@ Menu {
     }
 
     Item {
-        id: content
-
         anchors.fill: parent
         implicitWidth: root.preferredContentWidth
         implicitHeight: root.preferredContentHeight
+
+        CalendarAgenda {
+            id: source
+            opened: root.opened
+            firstDay: Qt.formatDate(dates.calendarDays[0].date, "yyyy-MM-dd")
+        }
 
         Row {
             anchors.fill: parent
@@ -52,6 +61,7 @@ Menu {
                 height: parent.height
                 currentMonth: root.currentMonth
                 selectedDate: root.selectedDate
+                eventsByDay: source.days
                 textColor: root.menuTextColor
                 accentColor: root.menuAccentColor
                 altColor: root.menuAltColor
@@ -75,6 +85,12 @@ Menu {
 
                 width: implicitWidth
                 height: parent.height
+                date: root.selectedDate
+                events: source.days[Qt.formatDate(root.selectedDate, "yyyy-MM-dd")] ?? []
+                status: source.readStatus || source.syncStatus
+                loading: source.loading && !source.days[Qt.formatDate(root.selectedDate, "yyyy-MM-dd")]
+                syncing: source.syncing
+                onSyncRequested: source.syncNow()
                 textColor: root.menuTextColor
                 accentColor: root.menuAccentColor
                 backgroundAccentColor: root.menuAccentSurfaceColor

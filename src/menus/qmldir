@@ -1,4 +1,5 @@
 module menus
 CalendarMenu 1.0 calendar/CalendarMenu.qml
+CalendarAgenda 1.0 calendar/CalendarAgenda.qml
 CalendarDates 1.0 calendar/CalendarDates.qml
 UpcomingEvents 1.0 calendar/UpcomingEvents.qml
