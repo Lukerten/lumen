@@ -106,7 +106,6 @@ fn days_in_month(year: i32, month: u8) -> u8 {
     }
 }
 
-/// A date window with inclusive `from` and `through` endpoints.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DateRange {
     from: Date,

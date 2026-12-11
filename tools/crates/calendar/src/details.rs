@@ -7,7 +7,6 @@ use crate::{
     source::{collect_ics_files, property_text},
 };
 
-/// Looks up the master VEVENT details for an exact iCalendar UID.
 pub fn event_details(directory: &Path, uid: &str) -> Result<DetailsResult, std::io::Error> {
     let mut files = Vec::new();
     let mut result = DetailsResult::default();

@@ -2,7 +2,6 @@ use std::path::Path;
 
 use crate::{AgendaEntry, AgendaResult, Date, DateRange, events_in_range};
 
-/// Returns menu-ready entries over 42 inclusive days starting at `first_day`.
 pub fn agenda_in_range(directory: &Path, first_day: Date) -> Result<AgendaResult, std::io::Error> {
     let through = first_day.add_days(41).ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::InvalidInput, "agenda date is too late")
