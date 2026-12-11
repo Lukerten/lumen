@@ -147,7 +147,6 @@ Item {
             id: entries
 
             property var handle: null
-            property int depth: 0
 
             width: parent.width
 
@@ -277,7 +276,6 @@ Item {
 
                             onLoaded: {
                                 item.handle = Qt.binding(() => entry.modelData);
-                                item.depth = entries.depth + 1;
                             }
                         }
                     }

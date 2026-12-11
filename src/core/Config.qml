@@ -76,10 +76,6 @@ YamlFile {
         return moduleDefaults[defaultsKey]?.[option] ?? null;
     }
 
-    function moduleAction(slug, option) {
-        return moduleOption(slug, option);
-    }
-
     function menuOption(slug, option) {
         const override = optionalKey("menus." + slug + "." + option);
         if (override !== null)

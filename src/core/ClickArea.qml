@@ -22,6 +22,6 @@ MouseArea {
     }
 
     function dispatch(button, builtIn) {
-        Actions.runOr(Config.moduleAction(root.moduleName, "click-" + button), builtIn);
+        Actions.runOr(Config.moduleOption(root.moduleName, "click-" + button), builtIn);
     }
 }
