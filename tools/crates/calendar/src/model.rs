@@ -16,6 +16,8 @@ pub struct EventOccurrence {
     #[serde(skip)]
     pub(crate) local_date: Date,
     #[serde(skip)]
+    pub(crate) sort_start: i64,
+    #[serde(skip)]
     pub(crate) local_time: Option<String>,
     #[serde(skip)]
     pub(crate) local_last_date: Date,
@@ -24,6 +26,20 @@ pub struct EventOccurrence {
 #[derive(Debug, Default)]
 pub struct QueryResult {
     pub events: Vec<EventOccurrence>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CalendarEventOccurrence {
+    #[serde(flatten)]
+    pub occurrence: EventOccurrence,
+    pub calendar_id: String,
+    pub calendar_name: String,
+}
+
+#[derive(Debug, Default)]
+pub struct CalendarQueryResult {
+    pub events: Vec<CalendarEventOccurrence>,
     pub warnings: Vec<String>,
 }
 
@@ -48,6 +64,20 @@ pub struct EventDetails {
     pub organizer: Option<String>,
     pub url: Option<String>,
     pub status: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CalendarEventDetails {
+    #[serde(flatten)]
+    pub details: EventDetails,
+    pub calendar_id: String,
+    pub calendar_name: String,
+}
+
+#[derive(Debug, Default)]
+pub struct CalendarDetailsResult {
+    pub details: Option<CalendarEventDetails>,
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Default)]

@@ -10,7 +10,7 @@ use ical::{
 
 use crate::{
     Date, DateRange, EventOccurrence, QueryResult,
-    source::{collect_ics_files, property_text},
+    source::{collect_direct_ics_files, collect_ics_files, property_text},
 };
 
 pub fn events_in_range(directory: &Path, range: DateRange) -> Result<QueryResult, std::io::Error> {
@@ -19,6 +19,22 @@ pub fn events_in_range(directory: &Path, range: DateRange) -> Result<QueryResult
     collect_ics_files(directory, &mut files, &mut result.warnings)?;
     files.sort();
 
+    collect_events(files, range, result)
+}
+
+pub(crate) fn events_in_calendar(
+    directory: &Path,
+    range: DateRange,
+) -> Result<QueryResult, std::io::Error> {
+    let files = collect_direct_ics_files(directory)?;
+    collect_events(files, range, QueryResult::default())
+}
+
+fn collect_events(
+    files: Vec<std::path::PathBuf>,
+    range: DateRange,
+    mut result: QueryResult,
+) -> Result<QueryResult, std::io::Error> {
     let (from, until) = range.seconds();
     let from = from.saturating_sub(2 * 86_400);
     let until = until.saturating_add(2 * 86_400);
@@ -138,6 +154,7 @@ fn collect_calendar_events(
                     floating: occurrence.floating,
                     timezone: timezone.map(str::to_owned),
                     local_date,
+                    sort_start: occurrence.start,
                     local_time: (!occurrence.date)
                         .then(|| format!("{:02}:{:02}", local_start.hour, local_start.minute)),
                     local_last_date,
