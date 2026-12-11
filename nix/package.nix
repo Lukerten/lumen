@@ -1,9 +1,9 @@
-{pkgs, ...}: let
-  inherit (pkgs) bash bluez dbus khal lib networkmanager playerctl power-profiles-daemon python3 stdenvNoCC systemd wireplumber writeShellScriptBin yq-go quickshell;
-
-  calendarEvents = writeShellScriptBin "lumen-calendar-events" ''
-    exec ${python3}/bin/python3 ${../scripts/calendar-events.py} "$@"
-  '';
+{
+  pkgs,
+  perSystem,
+  ...
+}: let
+  inherit (pkgs) bash bluez dbus lib networkmanager playerctl power-profiles-daemon stdenvNoCC wireplumber yq-go quickshell;
 in
   stdenvNoCC.mkDerivation {
     pname = "lumen";
@@ -15,8 +15,6 @@ in
     };
 
     dontBuild = true;
-    passthru = {inherit calendarEvents;};
-
     installPhase = ''
       runHook preInstall
 
@@ -29,7 +27,7 @@ in
         --replace-fail "#!/usr/bin/env bash" "#!${lib.getExe bash}" \
         --replace-fail "@yq@" "${lib.getExe yq-go}" \
         --replace-fail "@quickshell@" "${lib.getExe quickshell}" \
-        --replace-fail "@path@" "${lib.makeBinPath [bash dbus wireplumber power-profiles-daemon networkmanager bluez playerctl calendarEvents systemd khal]}" \
+        --replace-fail "@path@" "${lib.makeBinPath [bash dbus wireplumber power-profiles-daemon networkmanager bluez playerctl perSystem.self.lumen-calendar]}" \
         --replace-fail "@shell@" "$out/share/lumen"
       chmod +x $out/bin/lumen
 

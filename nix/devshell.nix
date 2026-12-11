@@ -22,7 +22,7 @@ in
         pkgs.cargo
         pkgs.rustc
         pkgs.rustfmt
-        perSystem.self.default.calendarEvents
+        perSystem.self.lumen-calendar
       ]
       ++ hooks.enabledPackages;
   }
