@@ -1,19 +1,15 @@
 {pkgs, ...}:
 pkgs.rustPlatform.buildRustPackage {
-  pname = "calendar-cli";
+  pname = "calendarctl";
   version = "0.1.0";
 
   src = ../../tools;
   cargoLock.lockFile = ../../tools/Cargo.lock;
-  buildAndTestSubdir = "apps/calendar-cli";
-
-  postInstall = ''
-    ln -s calendar-cli $out/bin/lumen-calendar
-  '';
+  buildAndTestSubdir = "apps/calendarctl";
 
   meta = {
     description = "Calendar utility for Lumen";
-    mainProgram = "calendar-cli";
+    mainProgram = "calendarctl";
     platforms = pkgs.lib.platforms.linux;
   };
 }

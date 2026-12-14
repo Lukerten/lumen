@@ -1,6 +1,13 @@
-{lib, ...}:
+{
+  config,
+  lib,
+  ...
+}:
 with lib; let
-  inherit ((import ../../../lib {inherit lib;}).types) base16Slot;
+  lumenLib = import ../../../lib {inherit lib;};
+  lumenConfig = config.programs.lumen.config;
+  base16Slot = lumenLib.types.base16Slot;
+  optionSpecs = lumenLib.barOptions;
 
   blockOptions = {
     separator = mkOption {
@@ -52,70 +59,29 @@ with lib; let
       };
     };
   };
+  barFields = lumenLib.types.optionsFromSpec lumenConfig "bar" optionSpecs;
 in {
-  options.programs.lumen.config.bar = {
-    enable = mkOption {
-      type = types.bool;
-      default = true;
+  options.programs.lumen.config.bar = mkOption {
+    type = types.submodule {
+      options =
+        barFields
+        // {
+          layout = {
+            left = mkOption {
+              type = types.listOf layoutEntry;
+              default = [];
+            };
+            center = mkOption {
+              type = types.listOf layoutEntry;
+              default = [];
+            };
+            right = mkOption {
+              type = types.listOf layoutEntry;
+              default = [];
+            };
+          };
+        };
     };
-    height = mkOption {
-      type = types.int;
-      default = 36;
-    };
-    rounding = mkOption {
-      type = types.int;
-      default = 10;
-    };
-    gap = mkOption {
-      type = types.int;
-      default = 8;
-    };
-    innerPadding = mkOption {
-      type = types.ints.unsigned;
-      default = 10;
-      description = "Space on each side of a module inside a block.";
-    };
-    outerPadding = mkOption {
-      type = types.ints.unsigned;
-      default = 10;
-      description = "Space on both outer edges of a block.";
-    };
-    spacing = mkOption {
-      type = types.ints.unsigned;
-      default = 6;
-    };
-    margin = mkOption {
-      type = types.ints.unsigned;
-      default = 12;
-    };
-    background = mkOption {
-      type = base16Slot;
-      default = "base00";
-    };
-    color = mkOption {
-      type = base16Slot;
-      default = "base05";
-    };
-    speed = mkOption {
-      type = types.int;
-      default = 240;
-    };
-
-    layout = {
-      left = mkOption {
-        type = types.listOf layoutEntry;
-        default = [];
-      };
-
-      center = mkOption {
-        type = types.listOf layoutEntry;
-        default = [];
-      };
-
-      right = mkOption {
-        type = types.listOf layoutEntry;
-        default = [];
-      };
-    };
+    default = {};
   };
 }

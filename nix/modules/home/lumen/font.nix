@@ -22,17 +22,6 @@ in {
       description = "List of font packages to include in the font configuration for Lumen.";
       default = [];
     };
-
-    config.font.family = mkOption {
-      type = types.str;
-      description = "Font family to use in Lumen.";
-      default = "monospace";
-    };
-    config.font.size = mkOption {
-      type = types.ints.positive;
-      description = "Font size to use in Lumen.";
-      default = 16;
-    };
   };
 
   config = mkIf (cfg.enable && cfg.fontPackages != []) {

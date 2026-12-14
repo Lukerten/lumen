@@ -7,15 +7,15 @@
 with lib; let
   cfg = config.programs.lumen;
   mkConfig = (pkgs.formats.yaml {}).generate;
-  monitorPackage = pkgs.callPackage ../../../packages/calendar-monitor.nix {};
+  calendardPackage = pkgs.callPackage ../../../packages/calendard.nix {};
   inherit ((import ../../../lib {inherit lib;})) pruneConfig;
 in {
   imports = [
     ./bar.nix
+    ./config.nix
     ./font.nix
     ./menus.nix
     ./modules.nix
-    ./notifications.nix
   ];
 
   options.programs.lumen = {
@@ -55,7 +55,7 @@ in {
       Install.WantedBy = ["graphical-session.target"];
     };
 
-    systemd.user.services.calendar-monitor = mkIf cfg.config.menus.calendar.monitor {
+    systemd.user.services.calendard = mkIf (cfg.config.menus.calendar.monitor or false) {
       Unit = {
         Description = "Lumen calendar reminders";
         PartOf = ["graphical-session.target"];
@@ -63,7 +63,7 @@ in {
         X-Restart-Triggers = [config.xdg.configFile."lumen/config.yaml".source];
       };
       Service = {
-        ExecStart = getExe monitorPackage;
+        ExecStart = getExe calendardPackage;
         Environment = ["XDG_RUNTIME_DIR=%t" "DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus"];
         Restart = "on-failure";
         RestartSec = "5s";

@@ -17,6 +17,7 @@ in
     inherit (hooks) shellHook;
     packages =
       [
+        pkgs.python3
         pkgs.quickshell
         pkgs.yq-go
         pkgs.cargo

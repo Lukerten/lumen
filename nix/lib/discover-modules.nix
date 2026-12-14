@@ -1,14 +1,15 @@
 {
   lib,
   directory ? ../../src/modules,
+  manifest ? "module.json",
 }:
 with lib; let
   moduleDir = directory;
 
-  folderNames = attrNames (filterAttrs (name: type: type == "directory" && pathExists (moduleDir + "/${name}/module.json")) (builtins.readDir moduleDir));
+  folderNames = attrNames (filterAttrs (name: type: type == "directory" && pathExists (moduleDir + "/${name}/${manifest}")) (builtins.readDir moduleDir));
 
   readSpec = folder: let
-    spec = builtins.fromJSON (builtins.readFile (moduleDir + "/${folder}/module.json"));
+    spec = builtins.fromJSON (builtins.readFile (moduleDir + "/${folder}/${manifest}"));
   in
     if spec.slug != folder
     then throw "lumen module folder ${folder} declares slug ${spec.slug}"
