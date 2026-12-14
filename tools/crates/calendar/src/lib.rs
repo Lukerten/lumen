@@ -1,4 +1,5 @@
 mod agenda;
+mod calendar_config;
 mod calendars;
 mod date;
 mod details;
@@ -10,7 +11,8 @@ mod source;
 mod write;
 
 pub use agenda::agenda_in_range;
-pub use calendars::{Calendar, CalendarDiscovery, discover_calendars};
+pub use calendar_config::{CalendarPreferencePatch, apply_preferences, update_preferences};
+pub use calendars::{Calendar, CalendarDiscovery, calendar_path, discover_calendars};
 pub use date::{Date, DateError, DateRange};
 pub use details::event_details;
 pub use events::events_in_range;
@@ -20,6 +22,7 @@ pub use model::{
     QueryResult,
 };
 pub use mutation::{
-    EventPatch, MutationError, MutationResult, add_event, delete_event, edit_event,
+    EventDraft, EventPatch, MutatedEvent, MutationError, MutationResult, RecurrenceScope,
+    add_event, delete_event, edit_event, event_is_recurring, move_event,
 };
 pub use query::{calendar_event_details, events_in_calendars};

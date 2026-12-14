@@ -13,6 +13,8 @@ pub struct EventOccurrence {
     pub all_day: bool,
     pub floating: bool,
     pub timezone: Option<String>,
+    pub recurring: bool,
+    pub recurrence_id: Option<String>,
     #[serde(skip)]
     pub(crate) local_date: Date,
     #[serde(skip)]

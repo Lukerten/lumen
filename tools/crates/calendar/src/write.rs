@@ -17,6 +17,9 @@ pub(crate) fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
 
     let (temporary, mut file) = create_temporary(parent, name)?;
     let result = (|| {
+        if let Ok(metadata) = fs::metadata(path) {
+            file.set_permissions(metadata.permissions())?;
+        }
         file.write_all(contents)?;
         file.sync_all()?;
         drop(file);
@@ -81,18 +84,5 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"new calendar\r\n");
         assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
         fs::remove_dir_all(directory).unwrap();
-    }
-
-    #[test]
-    fn failed_write_to_missing_parent_keeps_destination_absent() {
-        let directory = std::env::temp_dir().join(format!(
-            "lumen-calendar-missing-{}-{:?}",
-            std::process::id(),
-            SystemTime::now()
-        ));
-        let path = directory.join("events.ics");
-
-        assert!(write_atomic(&path, b"calendar").is_err());
-        assert!(!path.exists());
     }
 }

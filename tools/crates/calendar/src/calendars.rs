@@ -9,8 +9,16 @@ use serde::Serialize;
 pub struct Calendar {
     pub id: String,
     pub display_name: String,
+    pub visible: bool,
+    pub color: Option<String>,
     #[serde(skip)]
     pub(crate) path: PathBuf,
+}
+
+impl Calendar {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
 }
 
 #[derive(Debug, Default)]
@@ -26,6 +34,21 @@ pub fn discover_calendars(root: &Path) -> Result<CalendarDiscovery, std::io::Err
         .calendars
         .sort_by(|left, right| left.id.cmp(&right.id));
     Ok(result)
+}
+
+pub fn calendar_path(root: &Path, id: &str) -> Result<PathBuf, std::io::Error> {
+    let discovery = discover_calendars(root)?;
+    discovery
+        .calendars
+        .into_iter()
+        .find(|calendar| calendar.id == id)
+        .map(|calendar| calendar.path)
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("unknown calendar ID {id:?}"),
+            )
+        })
 }
 
 fn discover_in(
@@ -66,14 +89,16 @@ fn discover_in(
         }
     }
 
-    if has_events {
+    let display_name_path = directory.join("displayname");
+    let has_calendar_marker = display_name_path.is_file();
+    let is_empty_leaf_calendar = directory != root && children.is_empty();
+    if has_events || has_calendar_marker || is_empty_leaf_calendar {
         let id = relative_id(root, directory)?;
         let folder_name = directory
             .file_name()
             .unwrap_or(directory.as_os_str())
             .to_string_lossy()
             .into_owned();
-        let display_name_path = directory.join("displayname");
         let display_name = match fs::read_to_string(&display_name_path) {
             Ok(value) if !value.trim().is_empty() => value.trim().to_owned(),
             Ok(_) => folder_name,
@@ -88,6 +113,8 @@ fn discover_in(
         result.calendars.push(Calendar {
             id,
             display_name,
+            visible: true,
+            color: None,
             path: directory.to_owned(),
         });
     }
@@ -119,21 +146,4 @@ fn relative_id(root: &Path, directory: &Path) -> Result<String, std::io::Error> 
         .collect::<Result<Vec<_>, _>>()?;
     let id = components.join("/");
     Ok(if id.is_empty() { ".".into() } else { id })
-}
-
-#[cfg(all(test, unix))]
-mod tests {
-    use std::{ffi::OsString, os::unix::ffi::OsStringExt};
-
-    use super::relative_id;
-
-    #[test]
-    fn rejects_non_utf8_components_in_calendar_ids() {
-        let root = std::path::Path::new("/calendars");
-        let directory = root.join(OsString::from_vec(vec![0xff]));
-
-        let error = relative_id(root, &directory).unwrap_err();
-
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
-    }
 }

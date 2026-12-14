@@ -4,5 +4,9 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-ical-rs.workspace = true
+ical-rs = { workspace = true, features = ["tzdb"] }
+jiff.workspace = true
 serde.workspace = true
+serde-saphyr.workspace = true
+serde_json.workspace = true
+uuid.workspace = true

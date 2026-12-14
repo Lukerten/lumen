@@ -6,6 +6,7 @@ use ical::{
     recur::{IcalRecurDateTime, instant::IcalRecurTimeline, set::IcalRecurOverride},
     tree::cst::IcalCst,
     tz::IcalTz,
+    value::IcalValue,
 };
 
 use crate::{
@@ -115,6 +116,12 @@ fn collect_calendar_events(
             .unwrap_or("(untitled event)")
             .to_owned();
         let master_timezone = timezone_id(master);
+        let recurring = master
+            .props
+            .iter()
+            .any(|property| matches!(&*property.name, "RRULE" | "RDATE"));
+        let recurrence_uses_utc =
+            property_value(master, "DTSTART").is_some_and(|value| value.ends_with(['Z', 'z']));
 
         for occurrence in timeline.expand(from, until) {
             let override_info = overrides
@@ -153,6 +160,10 @@ fn collect_calendar_events(
                     all_day: occurrence.date,
                     floating: occurrence.floating,
                     timezone: timezone.map(str::to_owned),
+                    recurring,
+                    recurrence_id: recurring.then(|| {
+                        format_recurrence_id(occurrence.id, occurrence.date, recurrence_uses_utc)
+                    }),
                     local_date,
                     sort_start: occurrence.start,
                     local_time: (!occurrence.date)
@@ -162,6 +173,37 @@ fn collect_calendar_events(
             ));
         }
     }
+}
+
+fn property_value<'a>(
+    component: &'a ical::component::IcalComponent<'_>,
+    name: &str,
+) -> Option<&'a str> {
+    component
+        .props
+        .iter()
+        .find(|property| &*property.name == name)
+        .and_then(|property| match &property.value {
+            IcalValue::DateTime(value) => Some(value.0.as_ref()),
+            IcalValue::Date(value) => Some(value.0.as_ref()),
+            _ => None,
+        })
+}
+
+fn format_recurrence_id(value: IcalRecurDateTime, all_day: bool, utc: bool) -> String {
+    if all_day {
+        return format!("{:04}{:02}{:02}", value.year, value.month, value.day);
+    }
+    format!(
+        "{:04}{:02}{:02}T{:02}{:02}{:02}{}",
+        value.year,
+        value.month,
+        value.day,
+        value.hour,
+        value.minute,
+        value.second,
+        if utc { "Z" } else { "" }
+    )
 }
 
 fn local_datetime(seconds: i64, zone: Option<&IcalTz>) -> IcalRecurDateTime {
