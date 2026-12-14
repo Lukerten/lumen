@@ -55,7 +55,7 @@ in {
       Install.WantedBy = ["graphical-session.target"];
     };
 
-    systemd.user.services.calendard = mkIf (cfg.config.menus.calendar.monitor or false) {
+    systemd.user.services.calendard = {
       Unit = {
         Description = "Lumen calendar reminders";
         PartOf = ["graphical-session.target"];
