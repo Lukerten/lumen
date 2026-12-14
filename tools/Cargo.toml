@@ -1,5 +1,5 @@
 [workspace]
-members = ["apps/calendar-cli", "crates/calendar"]
+members = ["apps/calendar-cli", "crates/calendar", "crates/watcher"]
 resolver = "3"
 
 [workspace.dependencies]
@@ -7,6 +7,7 @@ clap = { version = "4", features = ["derive"] }
 fs4 = "1"
 ical-rs = "0.7.3"
 jiff = { version = "1.1", features = ["tz-system"] }
+notify = "8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde-saphyr = "1"
