@@ -22,6 +22,7 @@ in
         pkgs.cargo
         pkgs.rustc
         pkgs.rustfmt
+        pkgs.changie
       ]
       ++ hooks.enabledPackages;
   }
