@@ -27,7 +27,7 @@ in
         --replace-fail "#!/usr/bin/env bash" "#!${lib.getExe bash}" \
         --replace-fail "@yq@" "${lib.getExe yq-go}" \
         --replace-fail "@quickshell@" "${lib.getExe quickshell}" \
-        --replace-fail "@path@" "${lib.makeBinPath [bash dbus wireplumber power-profiles-daemon networkmanager bluez playerctl perSystem.self.lumen-calendar]}" \
+        --replace-fail "@path@" "${lib.makeBinPath [bash dbus wireplumber power-profiles-daemon networkmanager bluez playerctl perSystem.self.calendar-cli]}" \
         --replace-fail "@shell@" "$out/share/lumen"
       chmod +x $out/bin/lumen
 
