@@ -1,0 +1,3 @@
+kind: Added
+body: Start the calendar reminder monitor as a Home Manager user service by default, configurable through the calendar monitor setting.
+time: 2026-12-14T15:22:53+01:00
