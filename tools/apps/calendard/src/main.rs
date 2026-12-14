@@ -47,7 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .iter()
             .filter(|warning| reported_warnings.insert((*warning).clone()))
         {
-            eprintln!("calendar-monitor: warning: {warning}");
+            eprintln!("calendard: warning: {warning}");
         }
         let reminders = result.reminders;
         let timeout = reminders

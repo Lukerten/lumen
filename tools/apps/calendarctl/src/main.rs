@@ -2,7 +2,7 @@ mod cli;
 
 fn main() {
     if let Err(error) = cli::run() {
-        eprintln!("calendar-cli: {error}");
+        eprintln!("calendarctl: {error}");
         std::process::exit(1);
     }
 }

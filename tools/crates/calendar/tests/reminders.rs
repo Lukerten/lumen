@@ -65,7 +65,7 @@ fn reminder_query_uses_fallback_alarm_and_calendar_visibility() {
 }
 
 #[test]
-fn explicit_no_reminder_suppresses_fallback_but_legacy_events_keep_it() {
+fn explicit_no_reminder_suppresses_fallback() {
     let root = temp_directory();
     let calendar = root.join("work");
     fs::create_dir_all(&calendar).unwrap();
