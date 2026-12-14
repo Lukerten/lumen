@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: scripts/add-module --name <slug>
+
+Create src/modules/<slug>/module.json.
+Names must be lowercase kebab-case.
+EOF
+}
+
+name=""
+while (($#)); do
+  case "$1" in
+    --name)
+      if (($# < 2)) || [[ -n "$name" ]]; then
+        usage >&2
+        exit 2
+      fi
+      name="$2"
+      shift 2
+      ;;
+    --help|-h)
+      usage
+      exit 0
+      ;;
+    *)
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [[ ! "$name" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+  echo "add-module: --name must be a lowercase kebab-case slug" >&2
+  exit 2
+fi
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+directory="$root/src/modules/$name"
+
+if ! mkdir "$directory" 2>/dev/null; then
+  echo "add-module: $directory already exists or could not be created" >&2
+  exit 1
+fi
+
+cat > "$directory/module.json" <<EOF
+{
+  "slug": "$name",
+  "config": {}
+}
+EOF
+
+echo "created src/modules/$name/module.json"

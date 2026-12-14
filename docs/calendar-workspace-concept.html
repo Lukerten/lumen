@@ -75,10 +75,14 @@
     .button.icon { width: 38px; padding: 0; }
     .button.text { border-color: transparent; background: transparent; }
     .main { display: grid; height: 720px; grid-template-columns: minmax(0, 1fr) 300px; grid-template-areas: "calendar sidebar"; }
-    .workspace-sidebar { display: grid; height: 100%; min-height: 0; grid-area: sidebar; grid-template-rows: 44px minmax(0, 1fr); overflow: hidden; padding: 12px 14px; border-left: 1px solid var(--stroke); background: var(--panel); }
+    .workspace-sidebar { position: relative; display: grid; height: 100%; min-height: 0; grid-area: sidebar; grid-template-rows: 44px minmax(0, 1fr); overflow: hidden; padding: 12px 14px; border-left: 1px solid var(--stroke); background: var(--panel); }
     .sidebar-toolbar { display: flex; min-height: 0; align-items: flex-start; justify-content: flex-end; gap: 7px; }
     .sidebar-toolbar .button { min-height: 34px; padding-inline: 9px; font-size: 12px; }
     .sidebar-body { display: grid; height: 100%; min-height: 0; grid-template-rows: minmax(0, 60fr) minmax(0, 40fr); }
+    .workspace-sidebar[data-mode="edit"] { grid-template-rows: 0 minmax(0, 1fr); }
+    .workspace-sidebar[data-mode="edit"] .sidebar-toolbar,
+    .workspace-sidebar[data-mode="edit"] .sidebar-body { display: none; }
+    .workspace-sidebar[data-mode="edit"] > .event-editor { display: flex; min-height: 0; grid-row: 2; overflow: hidden; }
     .sidebar-agenda, .sidebar-calendars { min-height: 0; overflow: hidden; }
     .sidebar-agenda { border-bottom: 1px solid var(--grid-line); }
     .sidebar-agenda .panel-view { display: flex; height: 100%; min-height: 0; flex-direction: column; overflow: hidden; padding: 10px 0 12px; }
@@ -157,8 +161,7 @@
     .calendar-event:hover { background: rgb(131 165 152 / 16%); }
     .panel-view { padding: 25px 22px; }
     .panel-view[hidden] { display: none; }
-    .workspace-sidebar[data-mode="detail"] .event-detail,
-    .workspace-sidebar[data-mode="edit"] .event-editor { display: flex; overflow-y: auto; }
+    .workspace-sidebar[data-mode="detail"] .event-detail { display: flex; overflow-y: auto; }
     .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 19px; }
     .panel-head h2 { margin: 0; font-size: 17px; font-weight: 640; letter-spacing: -.02em; }
     .panel-head p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
@@ -178,7 +181,7 @@
     .add-inline { display: inline-flex; min-height: 34px; align-items: center; gap: 7px; margin-top: 13px; padding: 0 9px; border: 1px solid var(--stroke); border-radius: 8px; background: transparent; color: var(--accent); font-size: 12px; font-weight: 560; cursor: pointer; }
     .add-inline svg { width: 15px; height: 15px; flex: 0 0 15px; }
     .add-inline:hover { border-color: var(--accent); background: var(--base02); }
-    .back { display: inline-flex; min-height: 32px; align-items: center; gap: 7px; margin: -4px 0 21px; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 12px; cursor: pointer; }
+    .back { display: inline-flex; min-height: 32px; align-items: center; gap: 7px; margin: -4px 0 15px; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: 12px; cursor: pointer; }
     .back svg { width: 15px; height: 15px; }
     .event-detail-title { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.03em; line-height: 1.2; }
     .event-detail-time { margin: 9px 0 0; color: var(--secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -192,13 +195,20 @@
     .event-detail-actions { display: grid; gap: 8px; margin-top: 28px; }
     .event-detail-actions .button { justify-content: flex-start; min-height: 40px; }
     .event-detail-actions .delete { border-color: var(--base02); background: transparent; color: var(--danger); }
-    .editor-title { margin: 0 0 20px; font-size: 18px; font-weight: 640; letter-spacing: -.02em; }
-    .fields { display: grid; gap: 15px; }
-    .field { display: grid; gap: 7px; color: var(--secondary); font-size: 12px; font-weight: 570; }
-    .field input, .field textarea { width: 100%; min-width: 0; min-height: 40px; padding: 9px 11px; border: 1px solid var(--stroke); border-radius: 8px; background: var(--base00); color: var(--text); font-size: 13px; }
-    .field textarea { min-height: 77px; resize: vertical; }
+    .editor-title { margin: 0 18px 4px 0; font-size: 20px; font-weight: 660; letter-spacing: -.025em; }
+    .event-editor { flex-direction: column; padding: 18px 0 12px 18px; }
+    .event-editor .back { flex: 0 0 auto; }
+    .event-editor form { display: flex; min-height: 0; flex: 1 1 auto; flex-direction: column; }
+    .event-editor .fields { min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding: 11px 16px 14px 0; scrollbar-color: var(--base03) transparent; scrollbar-width: thin; scrollbar-gutter: stable; }
+    .event-editor .editor-actions { flex: 0 0 auto; margin: 0 18px 0 0; padding-top: 12px; border-top: 1px solid var(--grid-line); }
+    .fields { display: grid; align-content: start; gap: 11px; }
+    .field { display: grid; gap: 5px; color: var(--secondary); font-size: 11px; font-weight: 620; letter-spacing: .01em; }
+    .field input, .field textarea, .field select { width: 100%; min-width: 0; min-height: 40px; padding: 9px 11px; border: 1px solid var(--stroke); border-radius: 9px; background: #202322; color: var(--text); font-size: 13px; transition: border-color .15s, background .15s; }
+    .field input:hover, .field textarea:hover, .field select:hover { border-color: var(--base03); }
+    .field input:focus, .field textarea:focus, .field select:focus { border-color: var(--accent); background: var(--base00); }
+    .field textarea { min-height: 84px; resize: none; line-height: 1.45; }
     .editor-actions { display: flex; gap: 8px; margin-top: 21px; }
-    .editor-actions .button { flex: 1; }
+    .editor-actions .button { min-height: 38px; flex: 1; }
     .danger-confirm { display: none; margin-top: 18px; padding: 14px; border: 1px solid var(--base08); border-radius: 10px; background: var(--base01); }
     .danger-confirm[data-open="true"] { display: block; }
     .danger-confirm p { margin: 0 0 12px; color: var(--base06); font-size: 13px; }
@@ -270,20 +280,6 @@
             </div>
             <div class="danger-confirm" id="delete-confirm" data-open="false"><p>Delete this event? This can’t be undone.</p><div><button type="button" id="cancel-delete">Keep event</button><button type="button" id="confirm-delete">Delete event</button></div></div>
           </section>
-          <section class="panel-view event-editor" id="editor-view" aria-labelledby="editor-title" hidden>
-            <button class="back" type="button" data-mode="detail"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m12 4-6 6 6 6M6 10h10"/></svg>Event details</button>
-            <h2 class="editor-title" id="editor-title">Edit event</h2>
-            <form id="event-form">
-              <div class="fields">
-                <label class="field">Title<input name="title" value="Design review"></label>
-                <label class="field">Date<input name="date" type="date" value="2026-12-15"></label>
-                <label class="field">Starts<input name="start" type="time" value="09:00"></label>
-                <label class="field">Ends<input name="end" type="time" value="10:00"></label>
-                <label class="field">Description<textarea name="description">Review the latest calendar flow and agree on the next iteration.</textarea></label>
-              </div>
-              <div class="editor-actions"><button class="button" type="button" data-mode="detail">Cancel</button><button class="button primary" type="submit">Save event</button></div>
-            </form>
-          </section>
         </div>
         <section class="sidebar-calendars" aria-labelledby="calendars-heading">
           <div class="sidebar-heading"><h2 id="calendars-heading">Calendars</h2></div>
@@ -321,6 +317,21 @@
         </div>
         </section>
         </div>
+        <section class="panel-view event-editor" id="editor-view" aria-labelledby="editor-title" hidden>
+          <button class="back" id="editor-back" type="button" data-mode="detail"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m12 4-6 6 6 6M6 10h10"/></svg><span>Event details</span></button>
+          <h2 class="editor-title" id="editor-title">Edit event</h2>
+          <form id="event-form">
+            <div class="fields">
+              <label class="field">Title<input name="title" value="Design review" required></label>
+              <label class="field">Calendar<select name="calendar"><option>Studio</option><option>Personal</option><option>Family</option><option>Fitness</option><option>Community</option></select></label>
+              <label class="field">Date<input name="date" type="date" value="2026-12-15" required></label>
+              <label class="field">Starts<input name="start" type="time" value="09:00" required></label>
+              <label class="field">Ends<input name="end" type="time" value="10:00" required></label>
+              <label class="field">Description<textarea name="description">Review the latest calendar flow and agree on the next iteration.</textarea></label>
+            </div>
+            <div class="editor-actions"><button class="button" type="button" id="cancel-editor">Cancel</button><button class="button primary" type="submit">Save event</button></div>
+          </form>
+        </section>
       </aside>
       <section class="calendar" aria-label="Month calendar">
         <div class="calendar-head">
@@ -378,7 +389,8 @@
     decemberEvents.set(5, `<button class="calendar-event family" data-calendar="Family" aria-label="School pickup, December 5">School pickup</button>`);
     decemberEvents.set(10, `<button class="calendar-event community" data-calendar="Community" aria-label="Community meeting, December 10">Community meeting</button>`);
     decemberEvents.set(15, `<button class="calendar-event" data-calendar="Studio" aria-label="Design review, December 15">Design review</button><button class="calendar-event personal" data-calendar="Personal" aria-label="Lunch with Mira, December 15">Lunch with Mira</button><button class="calendar-event personal" data-calendar="Personal" aria-label="Dentist, December 15">Dentist</button><button class="calendar-event family" data-calendar="Family" aria-label="School pickup, December 15">School pickup</button><button class="calendar-event fitness" data-calendar="Fitness" aria-label="Strength training, December 15">Strength training</button><button class="calendar-event community" data-calendar="Community" aria-label="Neighborhood meeting, December 15">Neighborhood meeting</button>`);
-    let activeEvent = { title: "Design review", time: "09:00–10:00", calendar: "Studio", description: "Review the latest calendar flow and agree on the next iteration." };
+    let activeEvent = { title: "Design review", time: "09:00–10:00", calendar: "Studio", date: "2026-12-15", description: "Review the latest calendar flow and agree on the next iteration." };
+    let editorReturnMode = "detail";
 
     function isCalendarVisible(calendarName) {
       return document.querySelector(`.calendar-toggle[data-calendar-name="${calendarName}"]`)?.getAttribute("aria-pressed") === "true";
@@ -486,12 +498,16 @@
     function fillDetails(event) {
       activeEvent = event;
       document.querySelector("#event-detail-title").textContent = event.title;
-      document.querySelector("#event-detail-time").textContent = `${event.time} · Tuesday, Dec 15`;
+      const eventDate = event.date ?? "2026-12-15";
+      const formattedDate = new Intl.DateTimeFormat("en", {weekday: "long", month: "short", day: "numeric"}).format(new Date(`${eventDate}T12:00:00`));
+      document.querySelector("#event-detail-time").textContent = `${event.time} · ${formattedDate}`;
       document.querySelector("#event-detail-calendar").textContent = event.calendar;
       const calendarClass = {Personal: "personal", Family: "family", Fitness: "fitness", Community: "community"}[event.calendar] ?? "";
       document.querySelector(".event-detail-calendar .dot").className = `dot${calendarClass ? ` ${calendarClass}` : ""}`;
       document.querySelector("#event-detail-description").textContent = event.description;
       document.querySelector("#event-form [name=title]").value = event.title;
+      document.querySelector("#event-form [name=calendar]").value = event.calendar;
+      document.querySelector("#event-form [name=date]").value = eventDate;
       document.querySelector("#event-form [name=start]").value = event.time.slice(0, 5);
       document.querySelector("#event-form [name=end]").value = event.time.slice(6, 11);
       document.querySelector("#event-form [name=description]").value = event.description;
@@ -504,9 +520,14 @@
     document.querySelectorAll("button[data-mode]").forEach(button => button.addEventListener("click", () => showMode(button.dataset.mode)));
     function openEditor(action) {
       editorTitle.textContent = action === "new" ? "New event" : action === "move" ? "Move event" : "Edit event";
+      editorReturnMode = action === "new" ? "agenda" : "detail";
+      document.querySelector("#editor-back").dataset.mode = editorReturnMode;
+      document.querySelector("#editor-back span").textContent = editorReturnMode === "agenda" ? "Back to agenda" : "Event details";
+      document.querySelector("#cancel-editor").dataset.mode = editorReturnMode;
+      document.querySelector("#cancel-editor").textContent = "Cancel";
       if (action === "new") {
-        fillDetails({ title: "", time: "09:00–10:00", calendar: "Studio", description: "" });
-        document.querySelector("#event-form [name=date]").value = `${displayedMonth.getFullYear()}-${String(displayedMonth.getMonth() + 1).padStart(2, "0")}-15`;
+        const date = `${displayedMonth.getFullYear()}-${String(displayedMonth.getMonth() + 1).padStart(2, "0")}-15`;
+        fillDetails({ title: "", time: "09:00–10:00", calendar: "Studio", date, description: "" });
       }
       showMode("edit");
     }
@@ -514,9 +535,10 @@
     document.querySelector("#event-form").addEventListener("submit", event => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
-      fillDetails({ title: form.get("title"), time: `${form.get("start")}–${form.get("end")}`, calendar: activeEvent.calendar, description: form.get("description") });
+      fillDetails({ title: form.get("title"), time: `${form.get("start")}–${form.get("end")}`, calendar: form.get("calendar"), date: form.get("date"), description: form.get("description") });
       showMode("detail");
     });
+    document.querySelector("#cancel-editor").addEventListener("click", () => showMode(editorReturnMode));
     document.querySelector("#delete-event").addEventListener("click", () => document.querySelector("#delete-confirm").dataset.open = "true");
     document.querySelector("#cancel-delete").addEventListener("click", () => document.querySelector("#delete-confirm").dataset.open = "false");
     document.querySelector("#confirm-delete").addEventListener("click", () => showMode("agenda"));
