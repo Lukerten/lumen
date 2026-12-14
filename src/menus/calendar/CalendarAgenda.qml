@@ -25,7 +25,7 @@ Item {
         pending = false;
         requestFirstDay = firstDay;
         readStatus = "";
-        reader.exec(["lumen-calendar", "agenda", "--date", firstDay]);
+        reader.exec(["calendarctl", "agenda", "--date", firstDay]);
     }
 
     Component.onCompleted: Qt.callLater(() => refresh(true))

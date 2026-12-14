@@ -75,7 +75,7 @@ Item {
 
                     Text {
                         anchors.centerIn: parent
-                        text: "‹"
+                        text: "<"
                         color: root.textColor
                         font.family: Config.fontFamily
                         font.pixelSize: Config.fontSizeLarge
@@ -112,7 +112,7 @@ Item {
 
                     Text {
                         anchors.centerIn: parent
-                        text: "›"
+                        text: ">"
                         color: root.textColor
                         font.family: Config.fontFamily
                         font.pixelSize: Config.fontSizeLarge

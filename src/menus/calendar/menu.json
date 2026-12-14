@@ -1,6 +1,11 @@
 {
   "slug": "calendar",
   "config": {
+    "monitor": {
+      "type": "string",
+      "default": null,
+      "description": "Monitor name for the calendar menu; when unset, use the focused monitor."
+    },
     "color": {
       "type": "base16",
       "default": null,
