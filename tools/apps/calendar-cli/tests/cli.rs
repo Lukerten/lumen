@@ -14,7 +14,7 @@ fn run(arguments: &[&str]) -> Output {
 }
 
 fn run_at(root: &std::path::Path, arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_lumen-calendar"))
+    Command::new(env!("CARGO_BIN_EXE_calendar-cli"))
         .arg("--root")
         .arg(root)
         .arg("--config")

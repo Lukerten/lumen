@@ -1,5 +1,5 @@
 [package]
-name = "lumen-calendar"
+name = "calendar-cli"
 version = "0.1.0"
 edition = "2024"
 

@@ -109,6 +109,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "calendar-cli"
+version = "0.1.0"
+dependencies = [
+ "calendar",
+ "clap",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -341,17 +352,6 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
-
-[[package]]
-name = "lumen-calendar"
-version = "0.1.0"
-dependencies = [
- "calendar",
- "clap",
- "serde",
- "serde_json",
- "uuid",
-]
 
 [[package]]
 name = "memchr"
