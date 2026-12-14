@@ -11,7 +11,10 @@ use ical::{
 
 use crate::{
     Date, DateRange, EventOccurrence, QueryResult,
-    source::{collect_direct_ics_files, collect_ics_files, property_text},
+    source::{
+        collect_direct_ics_files, collect_ics_files, property_text, recurrence_rule,
+        reminder_settings,
+    },
 };
 
 pub fn events_in_range(directory: &Path, range: DateRange) -> Result<QueryResult, std::io::Error> {
@@ -109,6 +112,7 @@ fn collect_calendar_events(
                     property_text(component, "SUMMARY").map(str::to_owned),
                     is_cancelled(component),
                     timezone_id(component),
+                    reminder_settings(component),
                 ))
             })
             .collect::<Vec<_>>();
@@ -126,16 +130,24 @@ fn collect_calendar_events(
         for occurrence in timeline.expand(from, until) {
             let override_info = overrides
                 .iter()
-                .find(|(recurrence, _, _, _)| recurrence.id == occurrence.id);
-            if override_info.is_some_and(|(_, _, cancelled, _)| *cancelled) {
+                .find(|(recurrence, _, _, _, _)| recurrence.id == occurrence.id);
+            let reminder_override = override_info.or_else(|| {
+                overrides
+                    .iter()
+                    .filter(|(recurrence, _, _, _, _)| {
+                        recurrence.this_and_future && recurrence.id < occurrence.id
+                    })
+                    .max_by_key(|(recurrence, _, _, _, _)| recurrence.id)
+            });
+            if override_info.is_some_and(|(_, _, cancelled, _, _)| *cancelled) {
                 continue;
             }
 
             let title = override_info
-                .and_then(|(_, title, _, _)| title.clone())
+                .and_then(|(_, title, _, _, _)| title.clone())
                 .unwrap_or_else(|| base_title.clone());
             let timezone = override_info
-                .and_then(|(_, _, _, timezone)| timezone.as_deref())
+                .and_then(|(_, _, _, timezone, _)| timezone.as_deref())
                 .or(master_timezone.as_deref());
             let zone = timezone.and_then(|id| zones.iter().find(|zone| zone.id == id));
             let local_start = local_datetime(occurrence.start, zone);
@@ -164,6 +176,10 @@ fn collect_calendar_events(
                     recurrence_id: recurring.then(|| {
                         format_recurrence_id(occurrence.id, occurrence.date, recurrence_uses_utc)
                     }),
+                    recurrence_rule: recurrence_rule(master),
+                    reminders: reminder_override
+                        .map(|(_, _, _, _, reminders)| reminders.clone())
+                        .unwrap_or_else(|| reminder_settings(master)),
                     local_date,
                     sort_start: occurrence.start,
                     local_time: (!occurrence.date)

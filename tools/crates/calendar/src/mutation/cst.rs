@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use super::*;
 
 pub(super) fn apply_patch(
@@ -16,6 +18,26 @@ pub(super) fn apply_patch(
                 Some(value) => set_text_property(event, name, value)?,
                 None => remove_properties(event, &[name]),
             }
+        }
+    }
+    if let Some(reminders) = &patch.reminders {
+        event.items.retain(|item| match item {
+            IcalItem::Component(component) => !component
+                .begin
+                .as_ref()
+                .is_some_and(|begin| begin.raw_value_str().eq_ignore_ascii_case("VALARM")),
+            _ => true,
+        });
+        remove_properties(event, &["X-LUMEN-NO-REMINDER"]);
+        match reminders {
+            ReminderPatch::Set(offsets) => {
+                for offset in offsets {
+                    let alarm_text = format!("{}\r\n", alarm_lines(*offset)?.join("\r\n"));
+                    let alarm = parse_document(alarm_text.as_bytes(), "VALARM")?;
+                    event.push_component(alarm.into_static());
+                }
+            }
+            ReminderPatch::None => set_text_property(event, "X-LUMEN-NO-REMINDER", "TRUE")?,
         }
     }
     Ok(())
@@ -164,6 +186,8 @@ pub(super) fn mutation_event(event: &IcalCst<'_>) -> MutatedEvent {
     let floating = !all_day
         && timezone.is_none()
         && !start.as_deref().is_some_and(|value| value.ends_with('Z'));
+    let decoded = event.decode();
+    let component = decoded.components.first();
     MutatedEvent {
         uid: event_uid(event).unwrap_or_default(),
         summary: property_value(event, "SUMMARY"),
@@ -175,6 +199,13 @@ pub(super) fn mutation_event(event: &IcalCst<'_>) -> MutatedEvent {
         all_day,
         floating,
         timezone,
+        recurrence_rule: component.and_then(crate::source::recurrence_rule),
+        reminders: component.map(crate::source::reminder_settings).unwrap_or(
+            crate::ReminderSettings {
+                mode: "fallback",
+                offsets_seconds: Vec::new(),
+            },
+        ),
     }
 }
 

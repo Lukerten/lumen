@@ -1,25 +1,29 @@
 use std::{
-    borrow::Cow,
     fs, io,
     path::{Path, PathBuf},
 };
 
 use ical::tree::cst::{IcalCst, IcalItem};
-use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
+use jiff::{Timestamp, tz::TimeZone};
 use serde::Serialize;
 use thiserror::Error;
 
+#[path = "mutation/add.rs"]
+mod add;
 #[path = "mutation/cst.rs"]
 mod cst;
+#[path = "mutation/format.rs"]
+mod format;
 #[path = "mutation/recurrence.rs"]
 mod recurrence;
 #[path = "mutation/time.rs"]
 mod time;
 
-use self::{cst::*, recurrence::*, time::*};
+pub use self::add::add_event;
+
+use self::{cst::*, format::*, recurrence::*, time::*};
 
 use crate::{
-    Date,
     calendars::calendar_path,
     source::{collect_direct_ics_files, collect_ics_files, property_text},
     write::{AdvisoryFileLock, write_atomic},
@@ -44,6 +48,22 @@ pub struct EventPatch {
     pub summary: Option<String>,
     pub description: Option<Option<String>>,
     pub location: Option<Option<String>>,
+    pub reminders: Option<ReminderPatch>,
+}
+
+#[derive(Clone, Debug)]
+pub enum ReminderPatch {
+    Set(Vec<u32>),
+    None,
+}
+
+#[derive(Clone, Debug)]
+pub struct RecurrenceRule {
+    pub frequency: String,
+    pub interval: Option<u32>,
+    pub weekdays: Vec<String>,
+    pub until: Option<String>,
+    pub count: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -55,6 +75,9 @@ pub struct EventDraft {
     pub all_day: bool,
     pub description: Option<String>,
     pub location: Option<String>,
+    pub recurrence: Option<RecurrenceRule>,
+    pub reminders: Option<Vec<u32>>,
+    pub no_reminder: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -69,6 +92,8 @@ pub struct MutatedEvent {
     pub all_day: bool,
     pub floating: bool,
     pub timezone: Option<String>,
+    pub recurrence_rule: Option<String>,
+    pub reminders: crate::ReminderSettings,
 }
 
 #[derive(Debug, Serialize)]
@@ -94,58 +119,6 @@ pub enum MutationError {
     ConcurrentEdit(PathBuf),
     #[error("{0}")]
     Unsupported(String),
-}
-
-pub fn add_event(
-    root: &Path,
-    calendar_id: &str,
-    draft: &EventDraft,
-) -> Result<MutationResult, MutationError> {
-    let _lock = RootLock::acquire(root)?;
-    validate_uid(&draft.uid)?;
-    if draft.summary.trim().is_empty() {
-        return Err(MutationError::Invalid("--title must not be empty".into()));
-    }
-    ensure_uid_unused(root, &draft.uid)?;
-
-    let directory = calendar_path(root, calendar_id)?;
-    let files = collect_direct_ics_files(&directory)?;
-    let path = files
-        .first()
-        .cloned()
-        .unwrap_or_else(|| directory.join("events.ics"));
-    let original = match fs::read(&path) {
-        Ok(bytes) => Some(bytes),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        Err(error) => return Err(error.into()),
-    };
-    let mut calendar = match original.as_deref() {
-        Some(bytes) => parse_calendar(bytes, &path)?,
-        None => {
-            let mut calendar = IcalCst::v2();
-            calendar
-                .push_raw("PRODID:-//Lumen//Lumen Calendar//EN")
-                .map_err(|error| MutationError::Invalid(error.to_string()))?;
-            calendar
-        }
-    };
-
-    let (event, timezone) = make_event(draft)?;
-    let event_result = mutation_event(&event);
-    if let Some((timezone_id, anchor)) = timezone {
-        ensure_timezone(&mut calendar, &timezone_id, anchor)?;
-    }
-    calendar.push_component(event);
-    validate_calendar(&calendar, &path)?;
-    save(&path, original.as_deref(), &calendar.to_bytes())?;
-
-    Ok(MutationResult {
-        calendar_id: calendar_id.to_owned(),
-        uid: draft.uid.clone(),
-        path,
-        event: Some(event_result),
-        warnings: Vec::new(),
-    })
 }
 
 pub fn edit_event(
@@ -544,65 +517,6 @@ fn ensure_timezone(
     Ok(())
 }
 
-fn make_event(
-    draft: &EventDraft,
-) -> Result<(IcalCst<'static>, Option<(String, i64)>), MutationError> {
-    let mut lines = vec!["BEGIN:VEVENT".to_owned()];
-    let stamp = Timestamp::now().to_string();
-    lines.push(format!("UID:{}", draft.uid));
-    lines.push(format!("DTSTAMP:{}", compact_utc(&stamp)?));
-    let timezone = if draft.all_day {
-        let start = parse_date(&draft.start)?;
-        let end = parse_date(&draft.end)?;
-        if start >= end {
-            return Err(MutationError::Invalid(
-                "all-day --end must be later than --start (exclusive end date)".into(),
-            ));
-        }
-        lines.push(format!(
-            "DTSTART;VALUE=DATE:{}",
-            compact_date(&draft.start)?
-        ));
-        lines.push(format!("DTEND;VALUE=DATE:{}", compact_date(&draft.end)?));
-        None
-    } else {
-        let system_zone = TimeZone::try_system().map_err(|error| {
-            MutationError::Invalid(format!("system timezone unavailable: {error}"))
-        })?;
-        let timezone_id = system_zone
-            .iana_name()
-            .ok_or_else(|| MutationError::Invalid("system timezone has no IANA identifier".into()))?
-            .to_owned();
-        let start = parse_datetime(&draft.start)?;
-        let end = parse_datetime(&draft.end)?;
-        let start_zoned = start
-            .in_tz(&timezone_id)
-            .map_err(|error| MutationError::Invalid(format!("invalid start time: {error}")))?;
-        let end_zoned = end
-            .in_tz(&timezone_id)
-            .map_err(|error| MutationError::Invalid(format!("invalid end time: {error}")))?;
-        if end_zoned.timestamp() <= start_zoned.timestamp() {
-            return Err(MutationError::Invalid("--end must be after --start".into()));
-        }
-        let start_value = compact_datetime(&start.to_string())?;
-        let end_value = compact_datetime(&end.to_string())?;
-        lines.push(format!("DTSTART;TZID={timezone_id}:{start_value}"));
-        lines.push(format!("DTEND;TZID={timezone_id}:{end_value}"));
-        Some((timezone_id, start_zoned.timestamp().as_second()))
-    };
-    lines.push(format!("SUMMARY:{}", escape_text(&draft.summary)));
-    if let Some(description) = &draft.description {
-        lines.push(format!("DESCRIPTION:{}", escape_text(description)));
-    }
-    if let Some(location) = &draft.location {
-        lines.push(format!("LOCATION:{}", escape_text(location)));
-    }
-    lines.push("END:VEVENT".into());
-    let text = lines.iter().map(|line| fold_line(line)).collect::<String>();
-    let component = parse_document(text.as_bytes(), "event")?.into_static();
-    Ok((component, timezone))
-}
-
 fn parse_document<'a>(bytes: &'a [u8], label: &str) -> Result<IcalCst<'a>, MutationError> {
     let mut parsed = IcalCst::parse_many(bytes).collect::<Vec<_>>();
     if parsed.len() != 1 {
@@ -707,62 +621,6 @@ fn validate_uid(uid: &str) -> Result<(), MutationError> {
     Ok(())
 }
 
-fn parse_date(value: &str) -> Result<Date, MutationError> {
-    value
-        .parse::<Date>()
-        .map_err(|error| MutationError::Invalid(error.to_string()))
-}
-
-fn compact_date(value: &str) -> Result<String, MutationError> {
-    parse_date(value)?;
-    Ok(value.replace('-', ""))
-}
-
-fn parse_datetime(value: &str) -> Result<DateTime, MutationError> {
-    let normalized = if value.len() == 16 {
-        format!("{value}:00")
-    } else {
-        value.to_owned()
-    };
-    normalized.parse().map_err(|error| {
-        MutationError::Invalid(format!("invalid local date-time {value:?}: {error}"))
-    })
-}
-
-fn compact_datetime(value: &str) -> Result<String, MutationError> {
-    let value = value.split('.').next().unwrap_or(value);
-    let (date, time) = value
-        .split_once('T')
-        .ok_or_else(|| MutationError::Invalid("invalid local date-time".into()))?;
-    if date.len() != 10 || time.len() != 8 {
-        return Err(MutationError::Invalid(
-            "date-time must have second precision".into(),
-        ));
-    }
-    Ok(format!(
-        "{}T{}",
-        date.replace('-', ""),
-        time.replace(':', "")
-    ))
-}
-
-fn compact_utc(value: &str) -> Result<String, MutationError> {
-    let value = value
-        .strip_suffix('Z')
-        .ok_or_else(|| MutationError::Invalid("system clock did not produce UTC".into()))?;
-    compact_datetime(value).map(|value| format!("{value}Z"))
-}
-
-fn escape_text(value: &str) -> String {
-    value
-        .replace("\r\n", "\n")
-        .replace('\r', "\n")
-        .replace('\\', "\\\\")
-        .replace('\n', "\\n")
-        .replace(';', "\\;")
-        .replace(',', "\\,")
-}
-
 struct RootLock {
     _guard: AdvisoryFileLock,
 }
@@ -779,88 +637,4 @@ impl RootLock {
         })?;
         Ok(Self { _guard: guard })
     }
-}
-
-fn fold_line(line: &str) -> String {
-    let mut folded = String::new();
-    let mut octets = 0;
-    for character in line.chars() {
-        let length = character.len_utf8();
-        if octets + length > 75 {
-            folded.push_str("\r\n ");
-            octets = 1;
-        }
-        folded.push(character);
-        octets += length;
-    }
-    folded.push_str("\r\n");
-    folded
-}
-
-fn invalid_number(error: std::num::ParseIntError) -> MutationError {
-    MutationError::Invalid(error.to_string())
-}
-
-fn parse_ical_duration_seconds(value: &str) -> Result<i64, MutationError> {
-    let body = value
-        .strip_prefix('P')
-        .ok_or_else(|| MutationError::Invalid("invalid RFC 5545 DURATION".into()))?;
-    if body.is_empty() || body.ends_with('T') || body.contains('-') || body.contains('+') {
-        return Err(MutationError::Invalid("invalid RFC 5545 DURATION".into()));
-    }
-    let (date_part, time_part) = body.split_once('T').unwrap_or((body, ""));
-    if date_part.contains('W') && (!date_part.ends_with('W') || !time_part.is_empty()) {
-        return Err(MutationError::Invalid(
-            "invalid RFC 5545 week DURATION".into(),
-        ));
-    }
-    let mut seconds = 0_i64;
-    if date_part.ends_with('W') {
-        let weeks = parse_duration_number(&date_part[..date_part.len() - 1])?;
-        seconds = weeks
-            .checked_mul(7 * 86_400)
-            .ok_or_else(|| MutationError::Invalid("DURATION is too large".into()))?;
-    } else if date_part.ends_with('D') {
-        let days = parse_duration_number(&date_part[..date_part.len() - 1])?;
-        seconds = days
-            .checked_mul(86_400)
-            .ok_or_else(|| MutationError::Invalid("DURATION is too large".into()))?;
-    } else if !date_part.is_empty() {
-        return Err(MutationError::Invalid(
-            "invalid RFC 5545 date DURATION".into(),
-        ));
-    }
-    let mut remaining = time_part;
-    for (unit, multiplier) in [('H', 3_600), ('M', 60), ('S', 1)] {
-        if let Some(index) = remaining.find(unit) {
-            let digits = &remaining[..index];
-            if digits.is_empty() {
-                return Err(MutationError::Invalid(
-                    "invalid RFC 5545 time DURATION".into(),
-                ));
-            }
-            let unit_seconds = parse_duration_number(digits)?
-                .checked_mul(multiplier)
-                .ok_or_else(|| MutationError::Invalid("DURATION is too large".into()))?;
-            seconds = seconds
-                .checked_add(unit_seconds)
-                .ok_or_else(|| MutationError::Invalid("DURATION is too large".into()))?;
-            remaining = &remaining[index + 1..];
-        }
-    }
-    if !remaining.is_empty() || (date_part.is_empty() && time_part.is_empty()) || seconds <= 0 {
-        return Err(MutationError::Invalid(
-            "invalid or non-positive RFC 5545 DURATION".into(),
-        ));
-    }
-    Ok(seconds)
-}
-
-fn parse_duration_number(value: &str) -> Result<i64, MutationError> {
-    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(MutationError::Invalid(
-            "invalid RFC 5545 DURATION number".into(),
-        ));
-    }
-    value.parse().map_err(invalid_number)
 }

@@ -6,14 +6,17 @@ use ical::{
     recur::{IcalRecurDateTime, instant::IcalRecurTimeline, set::IcalRecurOverride},
     tree::cst::IcalCst,
     tz::IcalTz,
-    value::IcalValue,
 };
-use jiff::tz::TimeZone;
 
 use crate::{
     Calendar, Date, apply_preferences, discover_calendars,
-    source::{collect_ics_files, property_text},
+    source::{collect_ics_files, property_text, property_true},
 };
+
+#[path = "reminders/time.rs"]
+mod time;
+
+use self::time::*;
 
 const FALLBACK_SECONDS: i64 = 60 * 60;
 const EVENT_RANGE_PADDING: i64 = 2 * 86_400;
@@ -164,14 +167,15 @@ fn collect_component_reminders(
 
         for firing in alarms.firings(now, until, None) {
             if firing.occurrence.is_some_and(|id| {
-                selected_override(&overrides, id).is_some_and(|item| item.cancelled)
+                selected_override(&overrides, id)
+                    .is_some_and(|item| item.cancelled || item.no_reminder)
             }) {
                 continue;
             }
             if firing.over.is_some_and(|id| {
                 overrides
                     .iter()
-                    .any(|item| item.recurrence.id == id && item.cancelled)
+                    .any(|item| item.recurrence.id == id && (item.cancelled || item.no_reminder))
             }) {
                 continue;
             }
@@ -213,6 +217,9 @@ fn collect_component_reminders(
         if has_alarms(master) {
             continue;
         }
+        if property_true(master, "X-LUMEN-NO-REMINDER") {
+            continue;
+        }
 
         collect_fallback_reminders(
             &uid, master, &title, &timeline, &overrides, &zones, calendar, now, until, result,
@@ -226,6 +233,7 @@ struct EventOverride<'a> {
     title: Option<String>,
     cancelled: bool,
     has_alarms: bool,
+    no_reminder: bool,
 }
 
 fn overrides_for<'a>(
@@ -248,6 +256,7 @@ fn overrides_for<'a>(
                 title: property_text(component, "SUMMARY").map(str::to_owned),
                 cancelled: is_cancelled(component),
                 has_alarms: has_alarms(component),
+                no_reminder: property_true(component, "X-LUMEN-NO-REMINDER"),
             })
         })
         .collect()
@@ -295,7 +304,7 @@ fn collect_fallback_reminders(
 
     for occurrence in timeline.expand(from, through) {
         let override_info = selected_override(overrides, occurrence.id);
-        if override_info.is_some_and(|item| item.cancelled || item.has_alarms) {
+        if override_info.is_some_and(|item| item.cancelled || item.has_alarms || item.no_reminder) {
             continue;
         }
         let component = override_info.map_or(master, |item| item.component);
@@ -351,220 +360,4 @@ fn has_alarms(component: &ical::component::IcalComponent<'_>) -> bool {
 fn is_cancelled(component: &ical::component::IcalComponent<'_>) -> bool {
     property_text(component, "STATUS")
         .is_some_and(|status| status.eq_ignore_ascii_case("CANCELLED"))
-}
-
-fn timezone_id(component: &ical::component::IcalComponent<'_>) -> Option<String> {
-    component
-        .props
-        .iter()
-        .find(|property| &*property.name == "DTSTART")?
-        .params
-        .iter()
-        .find_map(|parameter| match parameter {
-            IcalParam::TzId(timezone) => Some(timezone.to_string()),
-            _ => None,
-        })
-}
-
-fn local_datetime(seconds: i64, zone: Option<&IcalTz>) -> IcalRecurDateTime {
-    zone.map_or_else(
-        || IcalRecurDateTime::from_seconds(seconds),
-        |zone| zone.local(seconds),
-    )
-}
-
-fn all_day_midnight(date: Date) -> Result<i64, std::io::Error> {
-    let zone = TimeZone::try_system().map_err(std::io::Error::other)?;
-    let timezone_id = zone
-        .iana_name()
-        .ok_or_else(|| std::io::Error::other("system timezone has no IANA identifier"))?;
-    let local_date = format!("{date}")
-        .parse::<jiff::civil::Date>()
-        .map_err(std::io::Error::other)?;
-    let midnight = local_date
-        .at(0, 0, 0, 0)
-        .in_tz(timezone_id)
-        .map_err(std::io::Error::other)?;
-    Ok(midnight.timestamp().as_second())
-}
-
-fn context_for(
-    component: &ical::component::IcalComponent<'_>,
-    occurrence: Option<IcalRecurDateTime>,
-) -> String {
-    let date_only = is_all_day(component);
-    let datetime = occurrence.or_else(|| start_datetime(component));
-    datetime.map_or_else(
-        || "event time unavailable".into(),
-        |datetime| local_context(datetime, date_only),
-    )
-}
-
-fn start_datetime(component: &ical::component::IcalComponent<'_>) -> Option<IcalRecurDateTime> {
-    component
-        .props
-        .iter()
-        .find(|property| &*property.name == "DTSTART")
-        .and_then(|property| match &property.value {
-            IcalValue::Date(value) => IcalRecurDateTime::parse(&value.0).ok(),
-            IcalValue::DateTime(value) => IcalRecurDateTime::parse(&value.0).ok(),
-            _ => None,
-        })
-}
-
-fn is_all_day(component: &ical::component::IcalComponent<'_>) -> bool {
-    component
-        .props
-        .iter()
-        .find(|property| &*property.name == "DTSTART")
-        .is_some_and(|property| matches!(property.value, IcalValue::Date(_)))
-}
-
-fn local_context(datetime: IcalRecurDateTime, date_only: bool) -> String {
-    if date_only {
-        format!(
-            "{:04}-{:02}-{:02}",
-            datetime.year, datetime.month, datetime.day
-        )
-    } else {
-        format!(
-            "{:04}-{:02}-{:02} {:02}:{:02}",
-            datetime.year, datetime.month, datetime.day, datetime.hour, datetime.minute
-        )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::{
-        fs,
-        path::PathBuf,
-        time::{SystemTime, UNIX_EPOCH},
-    };
-
-    use super::{all_day_midnight, reminders_until};
-
-    #[test]
-    fn reminder_query_uses_fallback_alarm_and_calendar_visibility() {
-        let root = temp_directory();
-        let calendar = root.join("work");
-        fs::create_dir_all(&calendar).unwrap();
-        let start = ical::recur::IcalRecurDateTime::parse("20261215T120000Z")
-            .unwrap()
-            .seconds();
-        fs::write(
-            calendar.join("events.ics"),
-            concat!(
-                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\n",
-                "UID:reminder-test\r\nDTSTART:20261215T120000Z\r\nDTEND:20261215T130000Z\r\n",
-                "SUMMARY:Future event\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-            ),
-        )
-        .unwrap();
-        let due = reminders_until(
-            &root,
-            &root.join("missing-config.yaml"),
-            start - 7200,
-            start,
-        )
-        .unwrap();
-        assert_eq!(due.reminders.len(), 1);
-        assert_eq!(due.reminders[0].scheduled_at, start - 3600);
-        assert!(
-            reminders_until(
-                &root,
-                &root.join("missing-config.yaml"),
-                start - 3500,
-                start,
-            )
-            .unwrap()
-            .reminders
-            .is_empty()
-        );
-
-        fs::create_dir_all(root.join("settings")).unwrap();
-        fs::write(
-            root.join("settings/calendars.yaml"),
-            "version: 1\ncalendars:\n  work:\n    visible: false\n",
-        )
-        .unwrap();
-        assert!(
-            reminders_until(
-                &root,
-                &root.join("settings/calendars.yaml"),
-                start - 7200,
-                start,
-            )
-            .unwrap()
-            .reminders
-            .is_empty()
-        );
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn native_valarm_rules_resolve_day_durations_across_dst() {
-        let root = temp_directory();
-        let calendar = root.join("work");
-        fs::create_dir_all(&calendar).unwrap();
-        fs::write(
-            calendar.join("events.ics"),
-            concat!(
-                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n",
-                "BEGIN:VTIMEZONE\r\nTZID:America/New_York\r\n",
-                "BEGIN:STANDARD\r\nDTSTART:19701101T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU\r\n",
-                "TZOFFSETFROM:-0400\r\nTZOFFSETTO:-0500\r\nEND:STANDARD\r\n",
-                "BEGIN:DAYLIGHT\r\nDTSTART:19700308T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU\r\n",
-                "TZOFFSETFROM:-0500\r\nTZOFFSETTO:-0400\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n",
-                "BEGIN:VEVENT\r\nUID:dst-event\r\nDTSTART;TZID=America/New_York:20240311T090000\r\n",
-                "DTEND;TZID=America/New_York:20240311T100000\r\nSUMMARY:DST event\r\n",
-                "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-P1D\r\nEND:VALARM\r\n",
-                "END:VEVENT\r\nEND:VCALENDAR\r\n"
-            ),
-        )
-        .unwrap();
-        let at_nine_local = ical::recur::IcalRecurDateTime::parse("20240310T130000Z")
-            .unwrap()
-            .seconds();
-        let result = reminders_until(
-            &root,
-            &root.join("config.yaml"),
-            at_nine_local - 60,
-            at_nine_local + 60,
-        )
-        .unwrap();
-        assert_eq!(result.reminders.len(), 1);
-        assert_eq!(result.reminders[0].scheduled_at, at_nine_local);
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn all_day_fallback_uses_local_midnight() {
-        let root = temp_directory();
-        let calendar = root.join("work");
-        fs::create_dir_all(&calendar).unwrap();
-        let midnight = all_day_midnight("2026-12-15".parse().unwrap()).unwrap();
-        fs::write(
-            calendar.join("events.ics"),
-            concat!(
-                "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\n",
-                "UID:all-day\r\nDTSTART;VALUE=DATE:20261215\r\nDTEND;VALUE=DATE:20261216\r\n",
-                "SUMMARY:All day\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
-            ),
-        )
-        .unwrap();
-        let result =
-            reminders_until(&root, &root.join("config.yaml"), midnight - 7200, midnight).unwrap();
-        assert_eq!(result.reminders.len(), 1);
-        assert_eq!(result.reminders[0].scheduled_at, midnight - 3600);
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    fn temp_directory() -> PathBuf {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        std::env::temp_dir().join(format!("lumen-reminders-{}-{nonce}", std::process::id()))
-    }
 }

@@ -4,7 +4,10 @@ use ical::tree::cst::IcalCst;
 
 use crate::{
     DetailsResult, EventDetails,
-    source::{collect_direct_ics_files, collect_ics_files, property_text},
+    source::{
+        collect_direct_ics_files, collect_ics_files, property_text, recurrence_rule,
+        reminder_settings,
+    },
 };
 
 pub fn event_details(directory: &Path, uid: &str) -> Result<DetailsResult, std::io::Error> {
@@ -59,6 +62,8 @@ fn find_event_details(
                     organizer: property_text(component, "ORGANIZER").map(str::to_owned),
                     url: property_text(component, "URL").map(str::to_owned),
                     status: property_text(component, "STATUS").map(str::to_owned),
+                    recurrence_rule: recurrence_rule(component),
+                    reminders: reminder_settings(component),
                 });
                 return Ok(result);
             }

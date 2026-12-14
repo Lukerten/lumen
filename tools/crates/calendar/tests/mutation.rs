@@ -48,6 +48,9 @@ fn draft(uid: &str) -> EventDraft {
         all_day: true,
         description: Some("With notes".into()),
         location: Some("Room A".into()),
+        recurrence: None,
+        reminders: None,
+        no_reminder: false,
     }
 }
 

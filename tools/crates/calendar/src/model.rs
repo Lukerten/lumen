@@ -4,6 +4,12 @@ use serde::Serialize;
 
 use crate::Date;
 
+#[derive(Clone, Debug, Serialize)]
+pub struct ReminderSettings {
+    pub mode: &'static str,
+    pub offsets_seconds: Vec<u32>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct EventOccurrence {
     pub uid: String,
@@ -15,6 +21,8 @@ pub struct EventOccurrence {
     pub timezone: Option<String>,
     pub recurring: bool,
     pub recurrence_id: Option<String>,
+    pub recurrence_rule: Option<String>,
+    pub reminders: ReminderSettings,
     #[serde(skip)]
     pub(crate) local_date: Date,
     #[serde(skip)]
@@ -66,6 +74,8 @@ pub struct EventDetails {
     pub organizer: Option<String>,
     pub url: Option<String>,
     pub status: Option<String>,
+    pub recurrence_rule: Option<String>,
+    pub reminders: ReminderSettings,
 }
 
 #[derive(Debug, Serialize)]

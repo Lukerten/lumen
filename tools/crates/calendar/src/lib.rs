@@ -20,11 +20,12 @@ pub use events::events_in_range;
 pub use model::{
     AgendaEntry, AgendaResult, CalendarDetailsResult, CalendarEventDetails,
     CalendarEventOccurrence, CalendarQueryResult, DetailsResult, EventDetails, EventOccurrence,
-    QueryResult,
+    QueryResult, ReminderSettings,
 };
 pub use mutation::{
-    EventDraft, EventPatch, MutatedEvent, MutationError, MutationResult, RecurrenceScope,
-    add_event, delete_event, edit_event, event_is_recurring, move_event,
+    EventDraft, EventPatch, MutatedEvent, MutationError, MutationResult, RecurrenceRule,
+    RecurrenceScope, ReminderPatch, add_event, delete_event, edit_event, event_is_recurring,
+    move_event,
 };
 pub use query::{calendar_event_details, events_in_calendars};
 pub use reminders::{Reminder, ReminderId, ReminderQueryResult, reminders_until};
