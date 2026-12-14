@@ -1,14 +1,17 @@
 use std::{
     collections::BTreeMap,
-    fs::{self, OpenOptions},
-    io,
+    fs, io,
     path::{Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Calendar, calendars::calendar_path, write::write_atomic};
+use crate::{
+    Calendar,
+    calendars::calendar_path,
+    write::{AdvisoryFileLock, write_atomic},
+};
 
 const CONFIG_VERSION: u8 = 1;
 
@@ -123,7 +126,20 @@ pub fn update_preferences(
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let _lock = ConfigLock::acquire(path)?;
+    let lock_path = lock_path(path);
+    let _lock = AdvisoryFileLock::acquire(&lock_path).map_err(|error| {
+        if error.kind() == io::ErrorKind::WouldBlock {
+            io::Error::new(
+                io::ErrorKind::WouldBlock,
+                format!(
+                    "another calendar config update is in progress ({})",
+                    lock_path.display()
+                ),
+            )
+        } else {
+            error
+        }
+    })?;
     let mut config = read_for_update(path)?;
     let preference = config.calendars.entry(calendar_id.to_owned()).or_default();
     if patch.reset_name {
@@ -220,38 +236,10 @@ fn invalid_data(message: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
-struct ConfigLock(PathBuf);
-
-impl ConfigLock {
-    fn acquire(path: &Path) -> Result<Self, io::Error> {
-        let mut lock_path = path.as_os_str().to_os_string();
-        lock_path.push(".lock");
-        let lock_path = PathBuf::from(lock_path);
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&lock_path)
-            .map_err(|error| {
-                if error.kind() == io::ErrorKind::AlreadyExists {
-                    io::Error::new(
-                        io::ErrorKind::WouldBlock,
-                        format!(
-                            "another calendar config update is in progress ({})",
-                            lock_path.display()
-                        ),
-                    )
-                } else {
-                    error
-                }
-            })?;
-        Ok(Self(lock_path))
-    }
-}
-
-impl Drop for ConfigLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
+fn lock_path(path: &Path) -> PathBuf {
+    let mut lock_path = path.as_os_str().to_os_string();
+    lock_path.push(".lock");
+    PathBuf::from(lock_path)
 }
 
 #[cfg(test)]

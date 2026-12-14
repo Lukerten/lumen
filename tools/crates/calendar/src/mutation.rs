@@ -1,15 +1,13 @@
 use std::{
     borrow::Cow,
-    error::Error,
-    fmt,
-    fs::{self, OpenOptions},
-    io,
+    fs, io,
     path::{Path, PathBuf},
 };
 
 use ical::tree::cst::{IcalCst, IcalItem};
 use jiff::{Timestamp, civil::DateTime, tz::TimeZone};
 use serde::Serialize;
+use thiserror::Error;
 
 #[path = "mutation/cst.rs"]
 mod cst;
@@ -24,7 +22,7 @@ use crate::{
     Date,
     calendars::calendar_path,
     source::{collect_direct_ics_files, collect_ics_files, property_text},
-    write::write_atomic,
+    write::{AdvisoryFileLock, write_atomic},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -82,41 +80,20 @@ pub struct MutationResult {
     pub warnings: Vec<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum MutationError {
-    Io(io::Error),
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error("{0}")]
     Invalid(String),
+    #[error("event UID {0:?} was not found")]
     NotFound(String),
+    #[error("event UID {0:?} is ambiguous or already exists")]
     DuplicateUid(String),
+    #[error("calendar changed during mutation: {}", .0.display())]
     ConcurrentEdit(PathBuf),
+    #[error("{0}")]
     Unsupported(String),
-}
-
-impl fmt::Display for MutationError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Io(error) => write!(formatter, "{error}"),
-            Self::Invalid(message) | Self::Unsupported(message) => formatter.write_str(message),
-            Self::NotFound(uid) => write!(formatter, "event UID {uid:?} was not found"),
-            Self::DuplicateUid(uid) => write!(
-                formatter,
-                "event UID {uid:?} is ambiguous or already exists"
-            ),
-            Self::ConcurrentEdit(path) => write!(
-                formatter,
-                "calendar changed during mutation: {}",
-                path.display()
-            ),
-        }
-    }
-}
-
-impl Error for MutationError {}
-
-impl From<io::Error> for MutationError {
-    fn from(error: io::Error) -> Self {
-        Self::Io(error)
-    }
 }
 
 pub fn add_event(
@@ -786,29 +763,21 @@ fn escape_text(value: &str) -> String {
         .replace(',', "\\,")
 }
 
-struct RootLock(PathBuf);
+struct RootLock {
+    _guard: AdvisoryFileLock,
+}
 
 impl RootLock {
     fn acquire(root: &Path) -> Result<Self, MutationError> {
         let path = root.join(".lumen-calendar-write.lock");
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|error| {
-                if error.kind() == io::ErrorKind::AlreadyExists {
-                    MutationError::ConcurrentEdit(path.clone())
-                } else {
-                    MutationError::Io(error)
-                }
-            })?;
-        Ok(Self(path))
-    }
-}
-
-impl Drop for RootLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+        let guard = AdvisoryFileLock::acquire(&path).map_err(|error| {
+            if error.kind() == io::ErrorKind::WouldBlock {
+                MutationError::ConcurrentEdit(path.clone())
+            } else {
+                MutationError::Io(error)
+            }
+        })?;
+        Ok(Self { _guard: guard })
     }
 }
 

@@ -7,6 +7,7 @@ mod events;
 mod model;
 mod mutation;
 mod query;
+mod reminders;
 mod source;
 mod write;
 
@@ -26,3 +27,4 @@ pub use mutation::{
     add_event, delete_event, edit_event, event_is_recurring, move_event,
 };
 pub use query::{calendar_event_details, events_in_calendars};
+pub use reminders::{Reminder, ReminderId, ReminderQueryResult, reminders_until};
