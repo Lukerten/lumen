@@ -16,6 +16,8 @@ in {
     ./font.nix
     ./menus.nix
     ./modules.nix
+    ./notifications.nix
+    ./services.nix
   ];
 
   options.programs.lumen = {
