@@ -50,7 +50,7 @@ pub(super) enum Command {
     },
     /// Add an event to a calendar.
     Add(EventAddArgs),
-    /// Change an event's title, description, or location.
+    /// Change an event's dates, times, title, description, or location.
     Edit(EventEditArgs),
     /// Reschedule an event or move it to another calendar.
     Move(EventMoveArgs),
@@ -64,6 +64,15 @@ pub(super) enum CalendarCommand {
     List,
     /// Partially update a calendar's display preferences.
     Set(CalendarSetArgs),
+    /// Persist the complete calendar order (IDs in display order).
+    Reorder(CalendarReorderArgs),
+}
+
+#[derive(Debug, ClapArgs)]
+pub(super) struct CalendarReorderArgs {
+    /// Calendar IDs in the desired order. Include every discovered ID once.
+    #[arg(required = true, value_name = "ID")]
+    pub(super) calendars: Vec<String>,
 }
 
 #[derive(Debug, ClapArgs)]
@@ -237,6 +246,18 @@ pub(super) struct EventEditArgs {
     /// UID of the event to change.
     #[arg(value_name = "UID")]
     pub(super) uid: String,
+    /// New event start date (YYYY-MM-DD).
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub(super) start_date: Option<String>,
+    /// New event end date (YYYY-MM-DD).
+    #[arg(long, value_name = "YYYY-MM-DD")]
+    pub(super) end_date: Option<String>,
+    /// New event start time (HH:MM[:SS]).
+    #[arg(long, value_name = "HH:MM[:SS]")]
+    pub(super) start_time: Option<String>,
+    /// New event end time (HH:MM[:SS]).
+    #[arg(long, value_name = "HH:MM[:SS]")]
+    pub(super) end_time: Option<String>,
     /// Replace the event title.
     #[arg(long, value_name = "TEXT")]
     pub(super) title: Option<String>,

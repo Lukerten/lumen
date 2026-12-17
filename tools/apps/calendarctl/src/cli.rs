@@ -3,7 +3,8 @@ use std::{error::Error, io, path::PathBuf};
 use calendar::{
     CalendarPreferencePatch, DateRange, EventDraft, EventPatch, RecurrenceScope, ReminderPatch,
     add_event, apply_preferences, calendar_event_details, delete_event, discover_calendars,
-    edit_event, event_is_recurring, events_in_calendars, move_event, update_preferences,
+    edit_event, event_is_recurring, events_in_calendars, move_event, reorder_calendars,
+    update_preferences,
 };
 use clap::Parser;
 
@@ -101,6 +102,19 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                 calendars: result.calendars,
             })?;
         }
+        Command::Calendars {
+            command: CalendarCommand::Reorder(order),
+        } => {
+            reorder_calendars(&root, &config_path, &order.calendars)?;
+            let mut result = discover_calendars(&root)?;
+            result
+                .warnings
+                .extend(apply_preferences(&mut result.calendars, &config_path)?);
+            print_warnings(result.warnings);
+            write_json(&CalendarsOutput {
+                calendars: result.calendars,
+            })?;
+        }
         Command::List(list) => {
             let range = DateRange::new(list.from, list.to.unwrap_or(list.from))?;
             let result = events_in_calendars(&root, range, &list.calendars)?;
@@ -188,7 +202,32 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
             let recurring = event_is_recurring(&root, &edit.calendar, &edit.uid)?;
             let scope = mutation_scope(recurring, edit.scope)?;
             let recurrence_id = recurrence_id_for(scope, edit.recurrence_id)?;
+            let start = match (edit.start_date, edit.start_time) {
+                (Some(date), Some(time)) => Some(format!("{date}T{time}")),
+                (None, None) => None,
+                _ => {
+                    return Err(invalid_input(
+                        "--start-date and --start-time must be provided together",
+                    )
+                    .into());
+                }
+            };
+            let end = match (edit.end_date, edit.end_time) {
+                (Some(date), Some(time)) => Some(format!("{date}T{time}")),
+                (None, None) => None,
+                _ => {
+                    return Err(invalid_input(
+                        "--end-date and --end-time must be provided together",
+                    )
+                    .into());
+                }
+            };
+            if end.is_some() && start.is_none() {
+                return Err(invalid_input("an end date/time requires a start date/time").into());
+            }
             let patch = EventPatch {
+                start,
+                end,
                 summary: edit.title,
                 description: if edit.clear_description {
                     Some(None)
@@ -209,6 +248,8 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                 },
             };
             if patch.summary.is_none()
+                && patch.start.is_none()
+                && patch.end.is_none()
                 && patch.description.is_none()
                 && patch.location.is_none()
                 && patch.reminders.is_none()
