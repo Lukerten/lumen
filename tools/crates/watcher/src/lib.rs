@@ -8,7 +8,10 @@ use std::{
     time::Duration,
 };
 
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{
+    EventKind, RecommendedWatcher, RecursiveMode, Watcher,
+    event::{AccessKind, AccessMode},
+};
 
 #[derive(Debug)]
 pub enum Change {
@@ -38,9 +41,18 @@ impl FileWatcher {
         let (sender, events) = mpsc::sync_channel(1);
         let pending = Arc::new(Mutex::new(Pending::default()));
         let callback_pending = Arc::clone(&pending);
+        let roots: Vec<_> = paths.iter().map(|p| p.path.to_owned()).collect();
         let mut watcher = notify::recommended_watcher(
             move |result: notify::Result<notify::Event>| match result {
-                Ok(event) => {
+                Ok(mut event) => {
+                    if event.need_rescan() || event.paths.is_empty() {
+                        event.paths.clone_from(&roots);
+                    } else if let EventKind::Access(kind) = event.kind {
+                        // Reading a watched file must not invalidate the reader's own cache.
+                        if kind != AccessKind::Close(AccessMode::Write) {
+                            return;
+                        }
+                    }
                     callback_pending
                         .lock()
                         .expect("watch event lock poisoned")
@@ -106,6 +118,25 @@ mod tests {
     };
 
     use super::{Change, FileWatcher, WatchPath};
+
+    #[test]
+    fn reads_do_not_trigger_a_refresh() {
+        let directory = temp_directory();
+        fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("event.ics");
+        fs::write(&file, "calendar").unwrap();
+        let watcher = FileWatcher::watch(&[WatchPath {
+            path: &directory,
+            recursive: true,
+        }])
+        .unwrap();
+        fs::read(&file).unwrap();
+        assert!(matches!(
+            watcher.recv_timeout(Duration::from_millis(250)),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ));
+        fs::remove_dir_all(directory).unwrap();
+    }
 
     #[test]
     fn reports_file_creation_beneath_watched_directory() {
