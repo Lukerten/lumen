@@ -39,6 +39,17 @@ Text {
         id: calendarMenu
 
         screenName: root.monitorName
+
+        onOpenWorkspaceRequested: date => {
+            calendarMenu.close();
+            workspaceMenu.openOnDate(date);
+        }
+    }
+
+    CalendarWorkspaceMenu {
+        id: workspaceMenu
+
+        screenName: root.monitorName
     }
 
     ClickArea {

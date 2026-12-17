@@ -19,6 +19,7 @@ PanelWindow {
     property int openingDuration: Motion.duration
     property real openingScale: 0.94
     property bool entering: false
+    property bool centered: false
 
     readonly property var barWindow: MenuPlacement.barForScreen(root.screenName)
     readonly property Item anchorItem: root.barWindow?.menuAnchorItem ?? null
@@ -56,7 +57,7 @@ PanelWindow {
     }
 
     margins {
-        top: root.anchorItem?.y ?? 0
+        top: root.centered && root.screen ? Math.max(root.screenInset, (root.screen.height - root.height) / 2) : root.anchorItem?.y ?? 0
         left: root.barWindow ? Math.max(root.screenInset, (root.barWindow.screen.width - root.width) / 2) : 0
     }
 
@@ -124,7 +125,7 @@ PanelWindow {
 
         transform: Scale {
             origin.x: surface.width / 2
-            origin.y: 0
+            origin.y: root.centered ? surface.height / 2 : 0
             yScale: root.entering ? 1 : root.openingScale
 
             Behavior on yScale {
@@ -157,7 +158,7 @@ PanelWindow {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            height: root.barDocked ? Math.min(Config.barRounding, parent.height) : 0
+            height: root.barDocked && !root.centered ? Math.min(Config.barRounding, parent.height) : 0
             color: parent.color
         }
     }
