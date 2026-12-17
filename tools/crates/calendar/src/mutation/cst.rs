@@ -6,6 +6,13 @@ pub(super) fn apply_patch(
     event: &mut IcalCst<'_>,
     patch: &EventPatch,
 ) -> Result<(), MutationError> {
+    if let Some(start) = &patch.start {
+        move_component(event, start, patch.end.as_deref())?;
+    } else if patch.end.is_some() {
+        return Err(MutationError::Invalid(
+            "an end date/time requires a start date/time".into(),
+        ));
+    }
     if let Some(summary) = &patch.summary {
         set_text_property(event, "SUMMARY", summary)?;
     }

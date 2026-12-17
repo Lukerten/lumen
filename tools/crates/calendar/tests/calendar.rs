@@ -18,6 +18,8 @@ fn reads_calendar_events_and_builds_the_agenda() {
 
     assert_eq!(result.events.len(), 5);
     assert_eq!(result.events[0].title, "Weekly meeting");
+    assert_eq!(result.events[0].local_start, "2026-03-02T09:00:00");
+    assert_eq!(result.events[0].local_end, "2026-03-02T10:00:00");
     assert_eq!(
         result.events[0].recurrence_id.as_deref(),
         Some("20260302T090000")

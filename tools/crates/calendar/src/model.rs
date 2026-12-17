@@ -23,6 +23,8 @@ pub struct EventOccurrence {
     pub recurrence_id: Option<String>,
     pub recurrence_rule: Option<String>,
     pub reminders: ReminderSettings,
+    pub local_start: String,
+    pub local_end: String,
     #[serde(skip)]
     pub(crate) local_date: Date,
     #[serde(skip)]

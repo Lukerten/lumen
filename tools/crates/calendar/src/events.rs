@@ -180,6 +180,8 @@ fn collect_calendar_events(
                     reminders: reminder_override
                         .map(|(_, _, _, _, reminders)| reminders.clone())
                         .unwrap_or_else(|| reminder_settings(master)),
+                    local_start: format_local_datetime(occurrence.start, occurrence.date, zone),
+                    local_end: format_local_datetime(occurrence.end, occurrence.date, zone),
                     local_date,
                     sort_start: occurrence.start,
                     local_time: (!occurrence.date)
@@ -257,6 +259,18 @@ fn format_time(seconds: i64, all_day: bool, floating: bool) -> String {
     } else {
         format!(
             "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+            time.year, time.month, time.day, time.hour, time.minute, time.second
+        )
+    }
+}
+
+fn format_local_datetime(seconds: i64, all_day: bool, zone: Option<&IcalTz>) -> String {
+    let time = local_datetime(seconds, zone);
+    if all_day {
+        format!("{:04}-{:02}-{:02}", time.year, time.month, time.day)
+    } else {
+        format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
             time.year, time.month, time.day, time.hour, time.minute, time.second
         )
     }

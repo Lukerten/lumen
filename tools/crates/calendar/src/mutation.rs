@@ -45,6 +45,8 @@ enum SelectedScope<'a> {
 
 #[derive(Clone, Debug, Default)]
 pub struct EventPatch {
+    pub start: Option<String>,
+    pub end: Option<String>,
     pub summary: Option<String>,
     pub description: Option<Option<String>>,
     pub location: Option<Option<String>>,

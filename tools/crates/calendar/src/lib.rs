@@ -12,7 +12,9 @@ mod source;
 mod write;
 
 pub use agenda::agenda_in_range;
-pub use calendar_config::{CalendarPreferencePatch, apply_preferences, update_preferences};
+pub use calendar_config::{
+    CalendarPreferencePatch, apply_preferences, reorder_calendars, update_preferences,
+};
 pub use calendars::{Calendar, CalendarDiscovery, calendar_path, discover_calendars};
 pub use date::{Date, DateError, DateRange};
 pub use details::event_details;

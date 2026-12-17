@@ -29,6 +29,7 @@ pub struct CalendarPreferencePatch {
 struct CalendarConfig {
     version: u8,
     calendars: BTreeMap<String, CalendarPreference>,
+    order: Option<Vec<String>>,
     #[serde(flatten)]
     extra: BTreeMap<String, Value>,
 }
@@ -38,6 +39,7 @@ impl Default for CalendarConfig {
         Self {
             version: CONFIG_VERSION,
             calendars: BTreeMap::new(),
+            order: None,
             extra: BTreeMap::new(),
         }
     }
@@ -67,7 +69,7 @@ pub fn apply_preferences(
     path: &Path,
 ) -> Result<Vec<String>, io::Error> {
     let (config, mut warnings) = read_for_display(path)?;
-    for calendar in calendars {
+    for calendar in calendars.iter_mut() {
         let Some(preference) = config.calendars.get(&calendar.id) else {
             continue;
         };
@@ -92,6 +94,19 @@ pub fn apply_preferences(
                 )),
             }
         }
+    }
+    if let Some(order) = config.order {
+        let positions = order
+            .iter()
+            .enumerate()
+            .map(|(index, id)| (id.as_str(), index))
+            .collect::<BTreeMap<_, _>>();
+        calendars.sort_by_key(|calendar| {
+            positions
+                .get(calendar.id.as_str())
+                .copied()
+                .unwrap_or(usize::MAX)
+        });
     }
     Ok(warnings)
 }
@@ -159,6 +174,44 @@ pub fn update_preferences(
         config.calendars.remove(calendar_id);
     }
 
+    let serialized = serde_saphyr::to_string(&config)
+        .map_err(|error| invalid_data(format!("could not serialize calendar config: {error}")))?;
+    write_atomic(path, serialized.as_bytes())
+}
+
+pub fn reorder_calendars(
+    root: &Path,
+    path: &Path,
+    calendar_ids: &[String],
+) -> Result<(), io::Error> {
+    let discovery = crate::discover_calendars(root)?;
+    let discovered = discovery
+        .calendars
+        .iter()
+        .map(|calendar| calendar.id.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    let requested = calendar_ids
+        .iter()
+        .map(String::as_str)
+        .collect::<std::collections::BTreeSet<_>>();
+    if let Some(unknown) = requested.difference(&discovered).next() {
+        return Err(invalid_input(&format!("unknown calendar ID {unknown:?}")));
+    }
+    if requested.len() != calendar_ids.len() {
+        return Err(invalid_input("calendar order contains duplicate IDs"));
+    }
+    if requested != discovered {
+        return Err(invalid_input(
+            "calendar order must include every discovered calendar ID exactly once",
+        ));
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let lock_path = lock_path(path);
+    let _lock = AdvisoryFileLock::acquire(&lock_path)?;
+    let mut config = read_for_update(path)?;
+    config.order = Some(calendar_ids.to_vec());
     let serialized = serde_saphyr::to_string(&config)
         .map_err(|error| invalid_data(format!("could not serialize calendar config: {error}")))?;
     write_atomic(path, serialized.as_bytes())
@@ -249,7 +302,9 @@ mod tests {
         time::{SystemTime, UNIX_EPOCH},
     };
 
-    use super::{CalendarPreferencePatch, apply_preferences, update_preferences};
+    use super::{
+        CalendarPreferencePatch, apply_preferences, reorder_calendars, update_preferences,
+    };
     use crate::Calendar;
 
     struct Fixture(std::path::PathBuf);
@@ -359,5 +414,69 @@ mod tests {
         assert_eq!(calendars[0].display_name, "Folder name");
         assert!(calendars[0].visible);
         assert_eq!(calendars[0].color, None);
+    }
+
+    #[test]
+    fn reorder_persists_order_without_discarding_preferences_or_unknown_keys() {
+        let fixture = Fixture::new();
+        let config_path = fixture.0.join("work/calendar.yaml");
+        fs::create_dir_all(fixture.0.join("personal")).unwrap();
+        fs::copy(
+            fixture.0.join("work/events.ics"),
+            fixture.0.join("personal/events.ics"),
+        )
+        .unwrap();
+        fs::write(
+            &config_path,
+            "version: 1\nuser-note: keep\ncalendars:\n  work:\n    visible: false\n    extension: 7\n",
+        )
+        .unwrap();
+        reorder_calendars(
+            &fixture.0,
+            &config_path,
+            &["personal".into(), "work".into()],
+        )
+        .unwrap();
+
+        let mut calendars = crate::discover_calendars(&fixture.0).unwrap().calendars;
+        apply_preferences(&mut calendars, &config_path).unwrap();
+        assert_eq!(
+            calendars
+                .iter()
+                .map(|calendar| calendar.id.as_str())
+                .collect::<Vec<_>>(),
+            ["personal", "work"]
+        );
+        assert!(!calendars[1].visible);
+        let config = fs::read_to_string(config_path).unwrap();
+        assert!(config.contains("user-note: keep"));
+        assert!(config.contains("extension: 7"));
+    }
+
+    #[test]
+    fn reorder_rejects_unknown_missing_and_duplicate_ids() {
+        let fixture = Fixture::new();
+        assert_eq!(
+            reorder_calendars(&fixture.0, &fixture.config(), &["unknown".into()])
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            reorder_calendars(&fixture.0, &fixture.config(), &[])
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::InvalidInput
+        );
+        assert_eq!(
+            reorder_calendars(
+                &fixture.0,
+                &fixture.config(),
+                &["work".into(), "work".into()]
+            )
+            .unwrap_err()
+            .kind(),
+            std::io::ErrorKind::InvalidInput
+        );
     }
 }
