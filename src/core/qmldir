@@ -15,5 +15,6 @@ Menu 1.0 Menu.qml
 MenuIpc 1.0 MenuIpc.qml
 singleton PopupCoordinator 1.0 PopupCoordinator.qml
 ScrollArea 1.0 ScrollArea.qml
+VerticalScrollFades 1.0 VerticalScrollFades.qml
 YamlFile 1.0 YamlFile.qml
 ClickArea 1.0 ClickArea.qml

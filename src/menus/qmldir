@@ -1,1 +1,8 @@
 module menus
+CalendarEventQuery 1.0 calendar-common/CalendarEventQuery.qml
+CalendarOverviewMenu 1.0 calendar-overview/CalendarOverviewMenu.qml
+CalendarOverviewData 1.0 calendar-overview/CalendarOverviewData.qml
+CalendarOverviewHeader 1.0 calendar-overview/CalendarOverviewHeader.qml
+CalendarOverviewEventList 1.0 calendar-overview/CalendarOverviewEventList.qml
+CalendarOverviewEvent 1.0 calendar-overview/CalendarOverviewEvent.qml
+CalendarOverviewFooter 1.0 calendar-overview/CalendarOverviewFooter.qml
