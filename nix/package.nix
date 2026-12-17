@@ -22,6 +22,10 @@ in
       cp -r . $out/share/lumen/
       chmod -R u+w $out/share/lumen
 
+      ${lib.getExe yq-go} eval-all -o=json -I=0 \
+        '. as $m ireduce ({}; . + {($m.slug): ($m.config | with_entries(.value |= .default))})' \
+        modules/*/module.json > "$out/share/lumen/module-defaults.json"
+
       mkdir -p $out/bin
       substitute ${../scripts/lumen-launch.sh} $out/bin/lumen \
         --replace-fail "#!/usr/bin/env bash" "#!${lib.getExe bash}" \
