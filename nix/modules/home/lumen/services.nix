@@ -1,13 +1,13 @@
-{
-  config,
-  lib,
-  ...
-}:
+{lib, ...}:
 with lib; let
   lumenLib = import ../../../lib {inherit lib;};
   discovered = lumenLib.discoverServices.modules;
 in {
-  options.programs.lumen.services = mkOption {
+  imports = [
+    (mkAliasOptionModule ["programs" "lumen" "services"] ["programs" "lumen" "config" "services"])
+  ];
+
+  options.programs.lumen.config.services = mkOption {
     type = types.submodule {
       options =
         mapAttrs (name: _: {
@@ -17,6 +17,4 @@ in {
     };
     default = {};
   };
-
-  config.programs.lumen.config.services = mapAttrs (_: service: {inherit (service) enable;}) config.programs.lumen.services;
 }

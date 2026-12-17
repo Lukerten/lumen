@@ -16,7 +16,6 @@ in {
     ./font.nix
     ./menus.nix
     ./modules.nix
-    ./notifications.nix
     ./services.nix
   ];
 
@@ -25,7 +24,10 @@ in {
 
     package = mkOption {
       type = types.package;
-      default = pkgs.callPackage ../../../package-impl.nix {};
+      default = import ../../../package.nix {
+        inherit pkgs;
+        perSystem.self.calendarctl = pkgs.callPackage ../../../packages/calendarctl.nix {};
+      };
     };
 
     colorscheme = mkOption {
@@ -57,7 +59,7 @@ in {
       Install.WantedBy = ["graphical-session.target"];
     };
 
-    systemd.user.services.calendard = {
+    systemd.user.services.calendard = mkIf cfg.config.services.calendar.enable {
       Unit = {
         Description = "Lumen calendar reminders";
         PartOf = ["graphical-session.target"];

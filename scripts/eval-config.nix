@@ -1,7 +1,8 @@
-let
-  root = builtins.getEnv "LUMEN_ROOT";
-  flake = builtins.getFlake "path:${root}";
-  pkgs = flake.inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
+{
+  flake ? builtins.getFlake "path:${builtins.getEnv "LUMEN_ROOT"}",
+  pkgs ? flake.inputs.nixpkgs.legacyPackages.${builtins.currentSystem},
+  settings ? {},
+}: let
   evaluated = pkgs.lib.evalModules {
     specialArgs = {inherit pkgs;};
     modules = [
@@ -26,7 +27,7 @@ let
         };
       })
       flake.homeManagerModules.default
-      {programs.lumen.enable = true;}
+      {programs.lumen = {enable = true;} // settings;}
     ];
   };
   failedAssertions = builtins.filter (entry: !entry.assertion) evaluated.config.assertions;

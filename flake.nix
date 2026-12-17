@@ -25,6 +25,7 @@
     blueprint
     // {
       # Keep the existing consumer-facing output while Blueprint exposes homeModules.
-      homeManagerModules.default = blueprint.homeModules.lumen;
+      homeModules = blueprint.homeModules // {lumen = import ./nix/modules/home/lumen;};
+      homeManagerModules.default = inputs.self.homeModules.lumen;
     };
 }
