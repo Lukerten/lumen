@@ -17,6 +17,18 @@ Item {
         return Math.ceil(((date.getTime() - yearStart) / 86400000 + 1) / 7);
     }
 
+    Rectangle {
+        anchors.fill: parent
+        color: Qt.alpha(root.palette.menuAltSurfaceColor, 0.16)
+    }
+
+    Rectangle {
+        width: 1
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        color: Qt.alpha(root.palette.menuAltColor, 0.16)
+    }
+
     Column {
         anchors.fill: parent
         anchors.margins: root.em

@@ -19,6 +19,15 @@ Item {
     readonly property real inset: Math.round(root.em * 0.36)
     clip: true
 
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: 1
+        radius: Config.barRounding * 0.45
+        color: root.selected ? Qt.alpha(root.palette.menuAccentColor, 0.12) : hit.containsMouse ? Qt.alpha(root.palette.menuAltSurfaceColor, 0.34) : "transparent"
+        border.width: root.selected ? 1 : 0
+        border.color: Qt.alpha(root.palette.menuAccentColor, 0.52)
+    }
+
     MouseArea {
         id: hit
         anchors.fill: parent
@@ -37,31 +46,23 @@ Item {
         Item {
             width: parent.width
             height: root.em * 1.65
+            Rectangle {
+                anchors.left: number.left
+                anchors.leftMargin: -root.em * 0.25
+                anchors.verticalCenter: number.verticalCenter
+                width: number.implicitWidth + root.em * 0.5
+                height: root.em * 1.45
+                radius: Config.barRounding * 0.45
+                color: root.palette.menuAccentColor
+                visible: root.today
+            }
             Text {
                 id: number
                 text: root.date.getDate()
-                color: root.inMonth || root.selected || root.today ? root.palette.menuTextColor : Qt.alpha(root.palette.menuAltColor, 0.65)
+                color: root.today ? Theme.palette.base00 : root.inMonth || root.selected ? root.palette.menuTextColor : Qt.alpha(root.palette.menuAltColor, 0.65)
                 font.family: Config.fontFamily
                 font.pixelSize: root.em
                 font.weight: root.today || root.selected ? Font.Bold : Font.DemiBold
-            }
-            Rectangle {
-                visible: root.today
-                anchors.left: number.right
-                anchors.leftMargin: root.em * 0.3
-                anchors.verticalCenter: number.verticalCenter
-                width: Math.round(root.em * 0.38)
-                height: width
-                radius: width / 2
-                color: root.palette.menuAccentColor
-            }
-            Rectangle {
-                visible: root.selected || hit.containsMouse
-                y: Math.round(root.em * 1.28)
-                width: Math.round(root.em * 1.8)
-                height: 2
-                color: root.palette.menuAccentColor
-                opacity: root.selected ? 1 : 0.45
             }
             Text {
                 visible: root.dayEvents.length > 2
