@@ -12,6 +12,13 @@
       package = perSystem.self.formatter;
     };
   };
+  # lumen-calendar (Slint): winit and FemtoVG dlopen these at runtime.
+  calendarRuntimeLibraries = [
+    pkgs.wayland
+    pkgs.libxkbcommon
+    pkgs.libGL
+    pkgs.fontconfig
+  ];
 in
   pkgs.mkShell {
     inherit (hooks) shellHook;
@@ -23,7 +30,11 @@ in
         pkgs.cargo
         pkgs.rustc
         pkgs.rustfmt
+        pkgs.clippy
+        pkgs.pkg-config
         pkgs.changie
       ]
       ++ hooks.enabledPackages;
+    buildInputs = [pkgs.fontconfig pkgs.freetype];
+    LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath calendarRuntimeLibraries;
   }
