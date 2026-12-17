@@ -23,3 +23,5 @@ CalendarVisibilityRow 1.0 calendar-workspace/CalendarVisibilityRow.qml
 WorkspaceEventDetails 1.0 calendar-workspace/WorkspaceEventDetails.qml
 WorkspaceEditor 1.0 calendar-workspace/WorkspaceEditor.qml
 WorkspaceTextField 1.0 calendar-workspace/WorkspaceTextField.qml
+WorkspaceSegmentedField 1.0 calendar-workspace/WorkspaceSegmentedField.qml
+WorkspaceCalendarPicker 1.0 calendar-workspace/WorkspaceCalendarPicker.qml

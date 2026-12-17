@@ -32,6 +32,7 @@ Column {
             font.family: Config.fontFamily
             font.pixelSize: Config.fontSizeMedium * 0.78
             verticalAlignment: TextInput.AlignVCenter
+            activeFocusOnTab: true
             selectByMouse: true
         }
     }
