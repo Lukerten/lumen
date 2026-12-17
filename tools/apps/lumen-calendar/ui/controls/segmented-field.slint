@@ -250,6 +250,8 @@ export component DateField inherits FieldSurface {
     in property <string> label;
     // Short leading caption inside the field, e.g. "Starts".
     in property <string> caption;
+    // Width reserved for the caption, so captioned fields stacked together align their dates.
+    in property <length> caption-width;
     // "YYYY-MM-DD"; enables the "Today"/"Tomorrow" hint and empty-segment stepping.
     in property <string> today;
     // Shows the error border regardless of the field's own state.
@@ -312,6 +314,7 @@ export component DateField inherits FieldSurface {
         alignment: start;
 
         if root.caption != "": Text {
+            min-width: root.caption-width;
             text: root.caption;
             color: Theme.color-alt;
             font-size: Theme.em * 0.72;

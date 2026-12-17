@@ -19,7 +19,9 @@ export component TitleField inherits Rectangle {
     preferred-height: self.min-height;
 
     Text {
+        x: 0;
         y: 0;
+        width: parent.width;
         height: root.text-height;
         visible: input.text == "";
         text: "Add title";

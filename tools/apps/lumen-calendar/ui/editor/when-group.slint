@@ -36,6 +36,8 @@ export component WhenGroup inherits VerticalLayout {
     property <length> time-width: root.all-day ? 0px : Theme.em * 5.4;
     property <length> row-height: FieldMetrics.height;
     property <int> total-minutes: root.span-minutes();
+    // Both date fields reserve the wider caption, so their dates line up.
+    property <length> caption-width: max(starts-caption.preferred-width, ends-caption.preferred-width);
 
     spacing: Theme.em * 0.5;
 
@@ -119,9 +121,20 @@ export component WhenGroup inherits VerticalLayout {
     Rectangle {
         height: root.row-height;
 
+        starts-caption := Text {
+            visible: false;
+            text: "Starts";
+            font-size: Theme.em * 0.72;
+        }
+        ends-caption := Text {
+            visible: false;
+            text: "Ends";
+            font-size: Theme.em * 0.72;
+        }
         start-date-field := DateField {
             label: "Start date";
             caption: "Starts";
+            caption-width: root.caption-width;
             x: 0;
             width: parent.width - self.x - (root.all-day ? 0px : root.time-width + root.column-gap);
             today: root.today;
@@ -160,6 +173,7 @@ export component WhenGroup inherits VerticalLayout {
         end-date-field := DateField {
             label: "End date";
             caption: "Ends";
+            caption-width: root.caption-width;
             x: 0;
             width: parent.width - self.x - (root.all-day ? 0px : root.time-width + root.column-gap);
             today: root.today;
