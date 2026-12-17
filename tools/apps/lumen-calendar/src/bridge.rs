@@ -7,12 +7,13 @@ use calendar::RecurrenceScope;
 use slint::{ComponentHandle, Weak};
 
 use crate::{
-    AppWindow, DateSegmentsUi, DraftField as DraftFieldUi, EventDraftUi, EventUi, TimeSegmentsUi,
-    ValidationUi, Workspace as WorkspaceGlobal,
+    AppWindow, DateSegmentsUi, DraftField as DraftFieldUi, EditorAction, EventDraftUi, EventUi,
+    TimeSegmentsUi, ValidationUi, Workspace as WorkspaceGlobal,
     actions::{ActionError, CalendarAction, EventRef},
     changes::{Changed, Snapshot},
     draft::{self, DraftField, EventDraft},
     editor_dates,
+    instance::Request,
     model::EventKey,
     presenter::{self, model},
     render::Renderer,
@@ -181,6 +182,11 @@ impl Bridge {
         global.on_duration_label(|minutes| presenter::format_minutes(minutes.into()).into());
     }
 
+    /// Applies a request forwarded by another invocation of the app.
+    pub fn apply(&self, request: Request) {
+        self.update(|workspace| apply_request(workspace, request));
+    }
+
     fn update(&self, change: impl FnOnce(&mut Workspace)) {
         let changed = {
             let mut workspace = self.workspace.borrow_mut();
@@ -198,6 +204,19 @@ impl Bridge {
         let global = app.global::<WorkspaceGlobal>();
         self.renderer
             .render(&global, &self.workspace.borrow(), &self.palette, changed);
+    }
+}
+
+fn apply_request(workspace: &mut Workspace, request: Request) {
+    let (date, editor) = match request {
+        Request::Show { date } => (date, None),
+        Request::NewEvent { date } => (date, Some(EditorAction::New)),
+    };
+    if let Some(date) = date {
+        workspace.navigate(|state| state.select_date(date));
+    }
+    if let Some(editor) = editor {
+        workspace.open_editor(editor);
     }
 }
 
@@ -284,5 +303,67 @@ fn recurrence_scope(scope: crate::RecurrenceScope) -> Option<RecurrenceScope> {
         crate::RecurrenceScope::All => Some(RecurrenceScope::All),
         crate::RecurrenceScope::Upcoming => Some(RecurrenceScope::Upcoming),
         crate::RecurrenceScope::Instance => Some(RecurrenceScope::Instance),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::civil::{Date, date};
+
+    use super::*;
+    use crate::{PanelMode, ViewMode, bench::BenchBackend};
+
+    const TODAY: Date = date(2026, 12, 18);
+    const CHRISTMAS: Date = date(2026, 12, 24);
+
+    fn workspace() -> Workspace {
+        let state = WorkspaceState::new(TODAY, TODAY, ViewMode::Month);
+        Workspace::new(Box::new(BenchBackend::new(5)), state)
+    }
+
+    #[test]
+    fn show_with_date_selects_it_in_the_agenda() {
+        let mut workspace = workspace();
+        workspace.open_editor(EditorAction::New);
+        apply_request(
+            &mut workspace,
+            Request::Show {
+                date: Some(CHRISTMAS),
+            },
+        );
+        assert_eq!(workspace.state().selected_date, CHRISTMAS);
+        assert_eq!(workspace.state().panel, PanelMode::Agenda);
+    }
+
+    #[test]
+    fn show_without_date_keeps_the_current_view() {
+        let mut workspace = workspace();
+        workspace.open_editor(EditorAction::New);
+        let before = workspace.state().clone();
+        apply_request(&mut workspace, Request::Show { date: None });
+        assert_eq!(workspace.state(), &before);
+    }
+
+    #[test]
+    fn new_event_opens_the_editor_on_the_requested_date() {
+        let mut workspace = workspace();
+        apply_request(
+            &mut workspace,
+            Request::NewEvent {
+                date: Some(CHRISTMAS),
+            },
+        );
+        let state = workspace.state();
+        assert_eq!(state.selected_date, CHRISTMAS);
+        assert_eq!(state.panel, PanelMode::Edit);
+        assert_eq!(state.editor, EditorAction::New);
+    }
+
+    #[test]
+    fn new_event_without_date_uses_the_selected_date() {
+        let mut workspace = workspace();
+        apply_request(&mut workspace, Request::NewEvent { date: None });
+        assert_eq!(workspace.state().selected_date, TODAY);
+        assert_eq!(workspace.state().panel, PanelMode::Edit);
     }
 }

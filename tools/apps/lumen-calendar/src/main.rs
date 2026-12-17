@@ -1,4 +1,5 @@
 mod actions;
+mod activation;
 mod backend;
 mod bench;
 mod bridge;
@@ -6,6 +7,7 @@ mod changes;
 mod disk;
 mod draft;
 mod editor_dates;
+mod instance;
 mod lanes;
 mod model;
 mod month;
@@ -29,6 +31,7 @@ use crate::{
     bench::BenchBackend,
     bridge::Bridge,
     disk::{CalendarPaths, DiskBackend},
+    instance::{Instance, Listener, Request},
     state::WorkspaceState,
     workspace::Workspace as WorkspaceController,
 };
@@ -39,6 +42,7 @@ const EXIT_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
 
 struct Args {
     date: Option<civil::Date>,
+    new_event: bool,
     bench: Option<usize>,
     exit_after_frame: bool,
 }
@@ -46,6 +50,7 @@ struct Args {
 fn parse_args() -> Result<Args, String> {
     let mut args = Args {
         date: None,
+        new_event: false,
         bench: None,
         exit_after_frame: false,
     };
@@ -60,11 +65,27 @@ fn parse_args() -> Result<Args, String> {
                 let value = it.next().ok_or("--bench needs an event count")?;
                 args.bench = Some(value.parse().map_err(|_| "invalid --bench count")?);
             }
+            "--new" => args.new_event = true,
             "--exit-after-frame" => args.exit_after_frame = true,
             other => return Err(format!("unknown argument {other:?}")),
         }
     }
     Ok(args)
+}
+
+impl Args {
+    fn request(&self) -> Request {
+        let date = self.date;
+        if self.new_event {
+            return Request::NewEvent { date };
+        }
+        Request::Show { date }
+    }
+
+    /// Benchmarks and smoke tests run beside a user's window instead of forwarding to it.
+    fn is_single_instance(&self) -> bool {
+        self.bench.is_none() && !self.exit_after_frame
+    }
 }
 
 fn backend(args: &Args) -> Result<Box<dyn CalendarBackend>, String> {
@@ -77,6 +98,13 @@ fn backend(args: &Args) -> Result<Box<dyn CalendarBackend>, String> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let started = Instant::now();
     let args = parse_args()?;
+    let listener = match args.is_single_instance() {
+        true => match instance::acquire(&args.request())? {
+            Instance::Primary(listener) => Some(listener),
+            Instance::Forwarded => return Ok(()),
+        },
+        false => None,
+    };
     let theme = theme::load()?;
 
     let today = jiff::ZonedDateTime::now().date();
@@ -87,7 +115,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = AppWindow::new()?;
     apply_theme(&app, &theme);
-    Bridge::new(&app, controller, theme.palette).connect();
+    slint::set_xdg_app_id(activation::APP_ID)?;
+    let bridge = Bridge::new(&app, controller, theme.palette);
+    bridge.connect();
+    bridge.apply(args.request());
+    if let Some(listener) = listener {
+        attach_listener(listener, bridge)?;
+    }
 
     let first_frame = Rc::new(Cell::new(false));
     let weak = app.as_weak();
@@ -113,6 +147,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     app.run()?;
     Ok(())
+}
+
+fn attach_listener(listener: Listener, bridge: Bridge) -> Result<(), slint::PlatformError> {
+    listener.attach(move |request| {
+        bridge.apply(request);
+        activation::raise_window();
+    })
 }
 
 fn apply_theme(app: &AppWindow, theme: &theme::ResolvedTheme) {

@@ -25,7 +25,9 @@ After a successful mutation the controller returns to the agenda and reloads, li
 
 | Module | Responsibility |
 | --- | --- |
-| `main.rs` | Arguments (`--date`, `--bench N`, `--exit-after-frame`), composition root, timings line |
+| `main.rs` | Arguments (`--date`, `--new`, `--bench N`, `--exit-after-frame`), composition root, timings line |
+| `instance.rs` | Single instance: `acquire(Request)` → `Primary(Listener)` or `Forwarded`; Unix socket, JSON lines |
+| `activation.rs` | Wayland app-id constant; raising the window on a forwarded request (Hyprland only) |
 | `model.rs` | App-level `CalendarEntry`, `Occurrence`, `EventKey`, `EventDetails` |
 | `period.rs` | `ViewMode`, visible period (6-week month grid / Monday-based week), paging, title |
 | `state.rs` | `WorkspaceState`: selected date, view, panel mode, editor action, selected event |
@@ -42,6 +44,18 @@ After a successful mutation the controller returns to the agenda and reloads, li
 | `changes.rs` | `Snapshot` of the controller and the `Changed` sections between two snapshots |
 | `render.rs` | One `render_*` per section of the global, backed by long-lived models |
 | `theme.rs` | Loads Lumen's palette and theme slots |
+
+## Command line and single instance
+
+`lumen-calendar [--date YYYY-MM-DD] [--new]` — fixed contract with the Lumen shell.
+The first invocation binds `$XDG_RUNTIME_DIR/lumen-calendar.sock` and shows the window
+(Wayland app-id / class `lumen-calendar`). Later invocations write their request as one JSON line
+to that socket and exit 0. `--new` opens the new-event editor, otherwise the request shows
+the window; `--date` selects that date first. The primary applies requests through
+`Bridge::apply` (plain `Workspace` navigation) and raises itself via
+`hyprctl dispatch 'hl.dsp.focus({window="class:^lumen-calendar$"})'` when running on Hyprland.
+A socket left by a crashed instance is removed when connecting to it fails.
+`--bench` and `--exit-after-frame` skip single-instance entirely.
 
 ## The `Workspace` contract
 
