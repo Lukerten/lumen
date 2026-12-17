@@ -30,4 +30,5 @@ pub use mutation::{
     move_event,
 };
 pub use query::{calendar_event_details, events_in_calendars};
-pub use reminders::{Reminder, ReminderId, ReminderQueryResult, reminders_until};
+pub use reminders::{Reminder, ReminderId, ReminderQueryResult, file_reminders, reminders_until};
+pub use source::collect_direct_ics_files;

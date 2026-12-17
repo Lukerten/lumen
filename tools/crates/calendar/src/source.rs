@@ -42,7 +42,7 @@ pub(crate) fn collect_ics_files(
     Ok(())
 }
 
-pub(crate) fn collect_direct_ics_files(directory: &Path) -> Result<Vec<PathBuf>, std::io::Error> {
+pub fn collect_direct_ics_files(directory: &Path) -> Result<Vec<PathBuf>, std::io::Error> {
     let mut files = Vec::new();
     for entry in fs::read_dir(directory)? {
         let entry = entry?;

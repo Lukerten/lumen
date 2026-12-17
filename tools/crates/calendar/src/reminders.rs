@@ -10,7 +10,7 @@ use ical::{
 
 use crate::{
     Calendar, Date, apply_preferences, discover_calendars,
-    source::{collect_ics_files, property_text, property_true},
+    source::{collect_direct_ics_files, property_text, property_true},
 };
 
 #[path = "reminders/time.rs"]
@@ -86,36 +86,53 @@ fn collect_calendar_reminders(
     until: i64,
     result: &mut ReminderQueryResult,
 ) -> Result<(), std::io::Error> {
-    let mut files = Vec::new();
-    collect_ics_files(calendar.path(), &mut files, &mut result.warnings)?;
-    files.sort();
-
-    for path in files {
-        let contents = match fs::read(&path) {
-            Ok(contents) => contents,
-            Err(error) => {
-                result.warnings.push(format!("{}: {error}", path.display()));
-                continue;
-            }
-        };
-        for parsed in IcalCst::parse_many(&contents) {
-            match parsed {
-                Ok(parsed) => {
-                    let decoded = parsed.decode();
-                    collect_component_reminders(
-                        &decoded.components,
-                        &path,
-                        calendar,
-                        now,
-                        until,
-                        result,
-                    );
-                }
-                Err(error) => result.warnings.push(format!("{}: {error}", path.display())),
-            }
-        }
+    for path in collect_direct_ics_files(calendar.path())? {
+        collect_file(calendar, &path, now, until, result);
     }
     Ok(())
+}
+
+pub fn file_reminders(
+    calendar: &Calendar,
+    path: &Path,
+    now: i64,
+    until: i64,
+) -> ReminderQueryResult {
+    let mut result = ReminderQueryResult::default();
+    collect_file(calendar, path, now, until, &mut result);
+    result
+}
+
+fn collect_file(
+    calendar: &Calendar,
+    path: &Path,
+    now: i64,
+    until: i64,
+    result: &mut ReminderQueryResult,
+) {
+    let contents = match fs::read(path) {
+        Ok(contents) => contents,
+        Err(error) => {
+            result.warnings.push(format!("{}: {error}", path.display()));
+            return;
+        }
+    };
+    for parsed in IcalCst::parse_many(&contents) {
+        match parsed {
+            Ok(parsed) => {
+                let decoded = parsed.decode();
+                collect_component_reminders(
+                    &decoded.components,
+                    path,
+                    calendar,
+                    now,
+                    until,
+                    result,
+                );
+            }
+            Err(error) => result.warnings.push(format!("{}: {error}", path.display())),
+        }
+    }
 }
 
 fn collect_component_reminders(
