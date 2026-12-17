@@ -1,0 +1,3 @@
+kind: Added
+body: Install lumen-calendar with a desktop entry when the calendar service is enabled, and float and center its window on Hyprland via programs.lumen.apps.calendar.hyprlandRules.enable.
+time: 2026-12-18T00:48:52+01:00

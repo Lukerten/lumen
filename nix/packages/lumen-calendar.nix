@@ -13,7 +13,7 @@ in
     src = ../../tools;
     cargoLock.lockFile = ../../tools/Cargo.lock;
     buildAndTestSubdir = "apps/lumen-calendar";
-    nativeBuildInputs = [pkgs.pkg-config];
+    nativeBuildInputs = [pkgs.pkg-config pkgs.copyDesktopItems];
     buildInputs = [pkgs.fontconfig pkgs.freetype] ++ runtimeLibraries;
     # The headless UI tests query elements, which needs Slint debug info; build.rs only
     # emits it for the debug profile, so tests build in debug while the binary stays release.
@@ -22,6 +22,23 @@ in
       export FONTCONFIG_FILE=${pkgs.makeFontsConf {fontDirectories = [];}}
       export HOME=$TMPDIR XDG_CACHE_HOME=$TMPDIR
     '';
+    desktopItems = [
+      (pkgs.makeDesktopItem {
+        name = "lumen-calendar";
+        desktopName = "Lumen Calendar";
+        comment = "View and edit your calendars";
+        exec = "lumen-calendar";
+        icon = "x-office-calendar";
+        categories = ["Office" "Calendar"];
+        # Matches the Wayland app-id, so launchers group the window with this entry.
+        startupWMClass = "lumen-calendar";
+        singleMainWindow = true;
+        actions.new-event = {
+          name = "New event";
+          exec = "lumen-calendar --new";
+        };
+      })
+    ];
     postFixup = ''
       patchelf --add-rpath ${pkgs.lib.makeLibraryPath runtimeLibraries} $out/bin/lumen-calendar
     '';

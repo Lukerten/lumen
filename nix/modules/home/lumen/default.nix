@@ -8,6 +8,7 @@ with lib; let
   cfg = config.programs.lumen;
   mkConfig = (pkgs.formats.yaml {}).generate;
   calendardPackage = pkgs.callPackage ../../../packages/calendard.nix {};
+  lumenCalendarPackage = pkgs.callPackage ../../../packages/lumen-calendar.nix {};
   inherit ((import ../../../lib {inherit lib;})) pruneConfig;
 in {
   imports = [
@@ -29,7 +30,7 @@ in {
         inherit pkgs;
         perSystem.self = {
           calendarctl = pkgs.callPackage ../../../packages/calendarctl.nix {};
-          lumen-calendar = pkgs.callPackage ../../../packages/lumen-calendar.nix {};
+          lumen-calendar = lumenCalendarPackage;
         };
       };
     };
@@ -41,7 +42,8 @@ in {
   };
 
   config = mkIf cfg.enable {
-    home.packages = [cfg.package];
+    # lumen-calendar in the profile puts its desktop entry and command on the user's PATH.
+    home.packages = [cfg.package] ++ optional cfg.config.services.calendar.enable lumenCalendarPackage;
 
     xdg.configFile."lumen/config.yaml".source = mkConfig "lumen-config.yaml" (pruneConfig cfg.config);
     xdg.configFile."lumen/theme.yaml".source = cfg.colorscheme;
