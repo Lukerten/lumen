@@ -1,0 +1,102 @@
+// The contract between Rust (src/bridge.rs) and every UI component.
+// Properties are written by Rust only; components call the callbacks to request changes.
+
+import {
+    CalendarUi, ColorSlotUi, DayCellUi, EditorAction, EventDetailsUi, EventDraftUi, EventUi, PanelMode, RecurrenceScope,
+    SpanItemUi, ViewMode, WeekEventUi, DateSegmentsUi, TimeSegmentsUi, EditorInitUi, ValidationUi,
+} from "types.slint";
+
+export global Workspace {
+    in property <ViewMode> view-mode: ViewMode.month;
+    // Currently selected day, "YYYY-MM-DD".
+    in property <string> selected-date;
+    // Long form of the selected day, e.g. "Thu 17 December 2026".
+    in property <string> selected-date-label;
+    // Today, "YYYY-MM-DD".
+    in property <string> today;
+    // Header title for the visible period, e.g. "December 2026".
+    in property <string> title-text;
+    in property <PanelMode> panel-mode: PanelMode.agenda;
+    // What the editor does while panel-mode is `edit`.
+    in property <EditorAction> editor-action: EditorAction.new;
+    // Initial field values for `editor-action`; the editor copies them once when it opens.
+    in property <EditorInitUi> editor-init;
+
+    // All calendars in display order (hidden ones included).
+    in property <[CalendarUi]> calendars;
+    // Base16 colors offered for calendars.
+    in property <[ColorSlotUi]> color-slots;
+    // 42 days (6 weeks from Monday) around the selected month.
+    in property <[DayCellUi]> month-cells;
+    // Event bars and chips of the month grid, at most two lanes per day.
+    in property <[SpanItemUi]> month-items;
+    // The 7 days of the selected week, Monday first.
+    in property <[DayCellUi]> week-days;
+    // Timed occurrences of the selected week, positioned per day.
+    in property <[WeekEventUi]> week-events;
+    // All-day occurrences of the selected week as bars across their days.
+    in property <[SpanItemUi]> week-all-day;
+    // Lanes used by `week-all-day`.
+    in property <int> week-all-day-lanes;
+    // Occurrences on the selected date.
+    in property <[EventUi]> agenda-events;
+
+    // True while `selected-event` refers to an event (detail/edit/move panels).
+    in property <bool> has-selected-event;
+    in property <EventUi> selected-event;
+    in property <EventDetailsUi> event-details;
+
+    // Neutral feedback, e.g. "Event created".
+    in property <string> status-text;
+    // Last failure in user-readable form; empty when the last action succeeded.
+    in property <string> error-text;
+
+    // Select a day ("YYYY-MM-DD"); returns the sidebar to the agenda.
+    callback select-date(string);
+    // Page one month/week forward.
+    callback next-period();
+    // Page one month/week back.
+    callback previous-period();
+    // Jump to today.
+    callback go-today();
+    callback set-view(ViewMode);
+    // Select an event and show its details.
+    callback open-event(EventUi);
+    // Open the editor; `edit` and `move` work on the selected event.
+    callback open-editor(EditorAction);
+    // Back to the agenda, dropping the selected event.
+    callback close-panel();
+    // Save the editor: create, edit or move depending on `editor-action`.
+    callback save-draft(EventDraftUi, RecurrenceScope);
+    // Move any event (e.g. drag & drop): target calendar id, start, end, scope.
+    callback move-event(EventUi, string /* target-calendar-id */, string /* start */, string /* end */, RecurrenceScope);
+    // Delete the selected event.
+    callback delete-event(RecurrenceScope);
+    // Flip a calendar's visibility.
+    callback toggle-calendar(string /* calendar-id */);
+    // Set a calendar's Base16 color slot, e.g. "base0B".
+    callback set-calendar-color(string /* calendar-id */, string /* slot */);
+    // Move the calendar at index `from` to index `to`.
+    callback reorder-calendars(int /* from */, int /* to */);
+
+    // First rule the editor draft breaks for `editor-action`; `save-draft` enforces the same rules.
+    pure callback validate-draft(EventDraftUi, RecurrenceScope) -> ValidationUi;
+
+    // Date and time text for the editor's fields (src/editor_dates.rs). Dates are "YYYY-MM-DD",
+    // times "HH:MM". The fields pass incomplete values while the user types, so unparsable
+    // input deliberately yields "" or 0 (and `is-valid-date` false) instead of an error.
+    // Signed days from `from` to `to`.
+    pure callback days-between(string /* from */, string /* to */) -> int;
+    // `date` moved by signed `days`.
+    pure callback shift-date(string /* date */, int /* days */) -> string;
+    pure callback is-valid-date(string /* date */) -> bool;
+    pure callback date-segments(string /* date */) -> DateSegmentsUi;
+    pure callback time-segments(string /* time */) -> TimeSegmentsUi;
+    // "Today", "Tomorrow" or the short weekday ("Mon").
+    pure callback relative-day(string /* date */) -> string;
+    pure callback minutes-of(string /* time */) -> int;
+    // Clamped to the day.
+    pure callback time-of-minutes(int /* minutes */) -> string;
+    // Same wording as the agenda, e.g. "1 h 30 min".
+    pure callback duration-label(int /* minutes */) -> string;
+}

@@ -1,0 +1,98 @@
+import { Theme } from "../theme.slint";
+
+// Interaction timing shared by every clickable surface: 120ms color transitions and a
+// 0.97 press scale over 90ms.
+export global Motion {
+    out property <duration> color-change: 120ms;
+    out property <duration> press: 90ms;
+    out property <float> pressed-scale: 0.97;
+}
+
+// Clickable surface shared by every control: pointer and keyboard (Space/Return, fired on
+// release) activation, hover/pressed state, press scale and a 1px accent ring shown only
+// for keyboard focus. Consumers either set `idle-background` / `hover-background` or bind
+// `background` themselves from `has-hover` / `is-pressed`, and place content as children.
+export component Pressable inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <string> label;
+    in property <color> idle-background: transparent;
+    in property <color> hover-background: root.idle-background;
+    in property <bool> focus-on-click: true;
+    // Ring drawn inside the surface's bounds so scroll areas never clip it; filled
+    // surfaces pick a color that contrasts with their fill.
+    in property <color> focus-ring-color: Theme.color-accent;
+    out property <bool> has-hover: touch.has-hover;
+    out property <bool> is-pressed: touch.pressed || key-held;
+    out property <bool> has-focus: focus.has-focus;
+    out property <bool> has-keyboard-focus: focus.has-focus && keyboard-focused;
+    property <bool> key-held;
+    property <bool> keyboard-focused;
+    callback clicked();
+    // Keys the control handles besides activation, e.g. arrows on a reorder grip.
+    callback extra-key(KeyEvent) -> EventResult;
+    extra-key(event) => { reject }
+
+    // Programmatic focus moves keyboard focus along a flow, so it shows the ring.
+    public function grab-focus() {
+        focus.focus();
+        root.keyboard-focused = true;
+    }
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+    opacity: root.enabled ? 1 : 0.5;
+    background: root.enabled && touch.has-hover ? root.hover-background : root.idle-background;
+    animate background { duration: Motion.color-change; }
+    transform-scale: root.is-pressed ? Motion.pressed-scale : 1;
+    animate transform-scale { duration: Motion.press; easing: ease-out; }
+
+    @children
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        // Pointer focus is taken by `touch` below: a focus-on-click FocusScope would accept
+        // the first press itself, so the click would never reach the TouchArea.
+        focus-on-click: false;
+        focus-gained(reason) => {
+            root.keyboard-focused = reason == FocusReason.tab-navigation;
+        }
+        focus-lost => {
+            root.keyboard-focused = false;
+            root.key-held = false;
+        }
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return {
+                root.key-held = true;
+                return accept;
+            }
+            root.extra-key(event)
+        }
+        key-released(event) => {
+            if !root.key-held || !(event.text == " " || event.text == Key.Return) {
+                return reject;
+            }
+            root.key-held = false;
+            root.clicked();
+            accept
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        pointer-event(event) => {
+            if root.focus-on-click && event.kind == PointerEventKind.down {
+                focus.focus();
+            }
+        }
+        clicked => { root.clicked(); }
+    }
+
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: root.has-keyboard-focus ? 1px : 0px;
+        border-color: root.focus-ring-color;
+    }
+}

@@ -1,0 +1,18 @@
+[package]
+name = "lumen-calendar"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+calendar = { path = "../../crates/calendar" }
+jiff.workspace = true
+serde.workspace = true
+serde-saphyr.workspace = true
+slint = "1.19"
+uuid.workspace = true
+
+[build-dependencies]
+slint-build = "1.19"
+
+[dev-dependencies]
+i-slint-backend-testing = "=1.19.1"

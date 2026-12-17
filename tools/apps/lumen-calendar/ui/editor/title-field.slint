@@ -1,0 +1,52 @@
+import { Theme } from "../theme.slint";
+
+// Borderless event title, the most prominent text of the editor, over a thin full-width
+// underline: accent while focused, error when flagged.
+export component TitleField inherits Rectangle {
+    in property <bool> flagged;
+    in-out property <string> text <=> input.text;
+    callback edited();
+    callback accepted();
+
+    public function grab-focus() {
+        input.focus();
+    }
+
+    property <length> font-size: Theme.em * 1.3;
+    property <length> text-height: Theme.em * 2.2;
+
+    min-height: root.text-height + Theme.em * 0.3;
+    preferred-height: self.min-height;
+
+    Text {
+        y: 0;
+        height: root.text-height;
+        visible: input.text == "";
+        text: "Add title";
+        color: Theme.color-alt.with-alpha(0.6);
+        font-size: root.font-size;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+
+    input := TextInput {
+        y: 0;
+        width: parent.width;
+        height: root.text-height;
+        color: Theme.color;
+        font-size: root.font-size;
+        font-weight: 600;
+        vertical-alignment: center;
+        selection-background-color: Theme.color-accent.with-alpha(0.35);
+        selection-foreground-color: Theme.color;
+        edited => { root.edited(); }
+        accepted => { root.accepted(); }
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: root.flagged ? Theme.error : input.has-focus ? Theme.color-accent : Theme.color-alt.with-alpha(0.18);
+        animate background { duration: 120ms; }
+    }
+}

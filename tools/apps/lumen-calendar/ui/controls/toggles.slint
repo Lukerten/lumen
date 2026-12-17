@@ -1,0 +1,173 @@
+// Small keyboard-reachable choice controls: checkbox, segmented track and back link.
+import { Theme } from "../theme.slint";
+import { Motion, Pressable } from "pressable.slint";
+
+// Box plus label; the whole row toggles. Space/Return toggle.
+export component Checkbox inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    in property <length> font-size: Theme.em * 0.78;
+    out property <bool> has-focus: focus.has-focus;
+    callback toggled(bool);
+
+    min-width: box.width + Theme.em * 0.45 + caption.preferred-width + Theme.em * 0.3;
+    min-height: Theme.em * 1.6;
+    border-radius: Theme.rounding * 0.25;
+    border-width: focus.has-focus ? 1px : 0px;
+    border-color: Theme.color-accent;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.toggle(); }
+
+    function toggle() {
+        root.checked = !root.checked;
+        root.toggled(root.checked);
+    }
+
+    box := Rectangle {
+        x: Theme.em * 0.15;
+        width: Theme.em * 0.9;
+        height: self.width;
+        border-radius: Theme.rounding * 0.2;
+        border-width: 1px;
+        border-color: root.checked ? Theme.color-accent : touch.has-hover ? Theme.color-alt : Theme.color-alt.with-alpha(0.5);
+        background: root.checked ? Theme.color-accent : transparent;
+        animate background, border-color { duration: 120ms; }
+
+        Path {
+            visible: root.checked;
+            width: parent.width * 0.62;
+            height: parent.height * 0.48;
+            viewbox-width: 10;
+            viewbox-height: 8;
+            commands: "M 1 4.2 L 3.8 7 L 9 1";
+            stroke: Theme.background;
+            stroke-width: 1.6px;
+        }
+    }
+
+    caption := Text {
+        x: box.x + box.width + Theme.em * 0.45;
+        text: root.text;
+        color: root.checked || touch.has-hover ? Theme.color : Theme.color-alt;
+        font-size: root.font-size;
+        vertical-alignment: center;
+        animate color { duration: 120ms; }
+    }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text != " " && event.text != Key.Return {
+                return reject;
+            }
+            root.toggle();
+            accept
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            focus.focus();
+            root.toggle();
+        }
+    }
+}
+
+// One track of mutually exclusive options; the selected one is raised out of the track.
+// ←/→ cycle.
+export component SegmentedTrack inherits Rectangle {
+    in property <[string]> labels;
+    in-out property <int> selected-index;
+    out property <bool> has-focus: focus.has-focus;
+    callback selected(int);
+
+    public function grab-focus() {
+        focus.focus();
+    }
+
+    height: Theme.em * 2.2;
+    border-radius: Theme.rounding * 0.5;
+    background: Theme.background-accent;
+    border-width: 1px;
+    border-color: focus.has-focus ? Theme.color-accent : Theme.color-alt.with-alpha(0.08);
+
+    function choose(index: int) {
+        root.selected-index = index;
+        root.selected(index);
+    }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            let count = root.labels.length;
+            if count == 0 || (event.text != Key.LeftArrow && event.text != Key.RightArrow) {
+                return reject;
+            }
+            let delta = event.text == Key.RightArrow ? 1 : count - 1;
+            root.choose(Math.mod(root.selected-index + delta, count));
+            return accept;
+        }
+    }
+
+    HorizontalLayout {
+        padding: Theme.em * 0.18;
+        spacing: Theme.em * 0.18;
+
+        for label[index] in root.labels: Rectangle {
+            property <bool> is-selected: index == root.selected-index;
+
+            min-width: Theme.em * 4.2;
+            horizontal-stretch: 1;
+            border-radius: Theme.rounding * 0.4;
+            background: self.is-selected ? Theme.background-alt
+                : segment-touch.has-hover ? Theme.background-alt.with-alpha(0.45) : transparent;
+            animate background { duration: Motion.color-change; }
+            accessible-role: button;
+            accessible-label: label;
+            accessible-checkable: true;
+            accessible-checked: self.is-selected;
+            accessible-action-default => { root.choose(index); }
+
+            Text {
+                text: label;
+                color: parent.is-selected || segment-touch.has-hover ? Theme.color : Theme.color-alt;
+                animate color { duration: Motion.color-change; }
+                font-size: Theme.em * 0.78;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            segment-touch := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    focus.focus();
+                    root.choose(index);
+                }
+            }
+        }
+    }
+}
+
+// "‹  text" link back to the previous panel.
+export component BackLink inherits Pressable {
+    in property <string> text;
+
+    label: root.text;
+    min-width: caption.preferred-width + Theme.em * 0.6;
+    height: Theme.em * 1.6;
+    border-radius: Theme.rounding * 0.45;
+    hover-background: Theme.background-alt;
+
+    caption := Text {
+        x: Theme.em * 0.3;
+        width: parent.width - Theme.em * 0.6;
+        text: "‹  " + root.text;
+        color: Theme.color-accent;
+        font-size: Theme.em * 0.78;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}

@@ -1,0 +1,133 @@
+import { Theme } from "../theme.slint";
+import { Workspace } from "../workspace.slint";
+import { DayCellUi, SpanItemUi } from "../types.slint";
+import { Pressable } from "../controls/pressable.slint";
+import { EventBar, EventChip } from "event-chip.slint";
+
+// Month grid: weekday header and 6×7 day cells. Events are laid out by Rust (src/month.rs) into two lanes
+// per day: multi-day events as one bar per week row, single-day events as chips, and a
+// "+N" count for the rest.
+
+global MonthMetrics {
+    // Inset of the day number and event dots from the cell edge.
+    out property <length> inset: Theme.em * 0.5;
+    out property <length> top: Theme.em * 0.4;
+    out property <length> number-row: Theme.em * 1.65;
+    out property <length> event-row: Theme.em * 1.25;
+    out property <length> lane-gap: Theme.em * 0.12;
+    out property <float> dimmed: 0.6;
+}
+
+component DayCell inherits Pressable {
+    in property <DayCellUi> cell;
+
+    label: root.cell.day-label;
+    focus-on-click: false;
+    border-radius: Theme.rounding * 0.45;
+    idle-background: root.cell.is-selected ? Theme.color-accent.with-alpha(0.1) : transparent;
+    hover-background: root.cell.is-selected ? Theme.color-accent.with-alpha(0.14) : Theme.background-alt.with-alpha(0.3);
+    clip: true;
+    clicked => { Workspace.select-date(root.cell.date); }
+
+    if root.cell.is-today: Rectangle {
+        x: MonthMetrics.inset - Theme.em * 0.28;
+        y: MonthMetrics.top + (MonthMetrics.number-row - self.height) / 2;
+        width: number.preferred-width + Theme.em * 0.56;
+        height: Theme.em * 1.4;
+        border-radius: Theme.rounding * 0.45;
+        background: Theme.color-accent;
+    }
+    number := Text {
+        x: MonthMetrics.inset;
+        y: MonthMetrics.top;
+        height: MonthMetrics.number-row;
+        text: root.cell.day-label;
+        vertical-alignment: center;
+        font-weight: root.cell.is-today || root.cell.is-selected ? 700 : 600;
+        color: root.cell.is-today ? Theme.background
+            : root.cell.is-selected ? Theme.color-accent
+            : root.cell.in-period ? Theme.color
+            : Theme.color-alt.with-alpha(MonthMetrics.dimmed);
+        animate color { duration: 120ms; }
+    }
+    if root.cell.overflow > 0: Text {
+        x: root.width - MonthMetrics.inset - self.width;
+        y: MonthMetrics.top;
+        height: MonthMetrics.number-row;
+        text: "+" + root.cell.overflow;
+        color: Theme.color-alt;
+        font-size: Theme.em * 0.72;
+        vertical-alignment: center;
+    }
+}
+
+export component MonthView inherits VerticalLayout {
+    property <int> rows: 6;
+    property <[string]> weekdays: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
+
+    spacing: Theme.em * 0.35;
+
+    HorizontalLayout {
+        height: Theme.em * 2.2;
+        for label in root.weekdays: Rectangle {
+            horizontal-stretch: 1;
+            Text {
+                x: MonthMetrics.inset;
+                text: label;
+                color: Theme.color-alt;
+                font-size: Theme.em * 0.72;
+                font-weight: 600;
+                letter-spacing: 0.6px;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    grid := Rectangle {
+        vertical-stretch: 1;
+        clip: true;
+        property <length> cell-width: self.width / 7;
+        property <length> cell-height: self.height / root.rows;
+        property <length> first-lane-y: MonthMetrics.top + MonthMetrics.number-row + MonthMetrics.lane-gap;
+
+        for row in root.rows: Rectangle {
+            y: round(row * grid.cell-height / 1px) * 1px;
+            height: 1px;
+            background: Theme.color-alt.with-alpha(0.09);
+        }
+
+        for cell[i] in Workspace.month-cells: DayCell {
+            x: mod(i, 7) * grid.cell-width + 1px;
+            y: floor(i / 7) * grid.cell-height + 1px;
+            width: grid.cell-width - 2px;
+            height: grid.cell-height - 2px;
+            cell: cell;
+        }
+
+        for item in Workspace.month-items: Rectangle {
+            property <length> lane-y: item.row * grid.cell-height + 1px + grid.first-lane-y
+                + item.lane * (MonthMetrics.event-row + MonthMetrics.lane-gap);
+            property <bool> in-month: Workspace.month-cells[item.row * 7 + item.column].in-period;
+
+            if item.is-bar: EventBar {
+                x: item.column * grid.cell-width + (item.continues-before ? 0px : MonthMetrics.inset * 0.5);
+                y: parent.lane-y;
+                width: item.span * grid.cell-width
+                    - (item.continues-before ? 0px : MonthMetrics.inset * 0.5)
+                    - (item.continues-after ? 0px : MonthMetrics.inset * 0.5);
+                height: MonthMetrics.event-row;
+                event: item.event;
+                continues-before: item.continues-before;
+                continues-after: item.continues-after;
+            }
+            if !item.is-bar: EventChip {
+                x: item.column * grid.cell-width + 1px + MonthMetrics.inset - Theme.em * 0.2;
+                y: parent.lane-y;
+                width: grid.cell-width - 2px - 2 * MonthMetrics.inset + Theme.em * 0.4;
+                height: MonthMetrics.event-row;
+                opacity: parent.in-month ? 1 : MonthMetrics.dimmed;
+                event: item.event;
+            }
+        }
+    }
+}

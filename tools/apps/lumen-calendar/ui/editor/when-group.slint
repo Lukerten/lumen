@@ -1,0 +1,217 @@
+// "When" group of the editor: start/end rows (date captioned inside the field), then the all-day checkbox and duration.
+// Moving the start moves the end with it, keeping the event's total duration.
+import { EditorPopover } from "editor-popover.slint";
+import { Theme } from "../theme.slint";
+import { Workspace } from "../workspace.slint";
+import { Clock, DraftField, EventDraftUi } from "../types.slint";
+import { DateField, TimeField } from "../controls/segmented-field.slint";
+import { Checkbox } from "../controls/toggles.slint";
+import { FieldMetrics } from "../controls/field-surface.slint";
+
+export component WhenGroup inherits VerticalLayout {
+    in property <string> today;
+    in property <EditorPopover> open-list;
+    // Flags the end time while it is not after the start time.
+    in property <bool> end-time-invalid;
+    out property <bool> all-day;
+    out property <string> start-date: start-date-field.value;
+    out property <string> end-date: end-date-field.value;
+    out property <string> start-time: start-time-field.value;
+    out property <string> end-time: end-time-field.value;
+    out property <bool> start-time-focused: start-time-field.has-focus;
+    out property <bool> end-time-focused: end-time-field.has-focus;
+    // Bottom-left corner of each time field in window coordinates, for anchoring its list.
+    out property <Point> start-list-anchor: { x: start-time-field.absolute-position.x, y: start-time-field.absolute-position.y + start-time-field.height };
+    out property <Point> end-list-anchor: { x: end-time-field.absolute-position.x, y: end-time-field.absolute-position.y + end-time-field.height };
+    out property <length> time-field-width: start-time-field.width;
+    // Any user change.
+    callback edited();
+    // Return pressed in a field.
+    callback accepted();
+    callback request-list(EditorPopover);
+
+    // Start-to-end minutes the end keeps while the start moves.
+    property <int> duration-minutes;
+    property <length> column-gap: Theme.em * 0.4;
+    property <length> time-width: root.all-day ? 0px : Theme.em * 5.4;
+    property <length> row-height: FieldMetrics.height;
+    property <int> total-minutes: root.span-minutes();
+
+    spacing: Theme.em * 0.5;
+
+    // Copies the opening draft into the fields.
+    public function load(draft: EventDraftUi, duration-minutes: int) {
+        root.all-day = draft.all-day;
+        start-date-field.set-value(draft.start-date);
+        end-date-field.set-value(draft.end-date);
+        start-time-field.set-value(draft.start-time);
+        end-time-field.set-value(draft.end-time);
+        root.duration-minutes = duration-minutes;
+    }
+
+    public function pick-time(which: EditorPopover, time: string) {
+        if which == EditorPopover.start-time {
+            start-time-field.set-value(time);
+            root.follow-start();
+        } else {
+            end-time-field.set-value(time);
+            root.remember-duration();
+        }
+        root.edited();
+    }
+
+    public function focus-field(field: DraftField) {
+        if field == DraftField.start-date {
+            start-date-field.focus-first-open();
+        } else if field == DraftField.start-time {
+            start-time-field.focus-first-open();
+        } else if field == DraftField.end-time {
+            end-time-field.focus-first-open();
+        } else {
+            end-date-field.focus-first-open();
+        }
+    }
+
+    // Minutes from start to end; 0 while a field is incomplete.
+    pure function span-minutes() -> int {
+        if start-date-field.value == "" || end-date-field.value == "" || start-time-field.value == "" || end-time-field.value == "" {
+            return 0;
+        }
+        return Workspace.days-between(start-date-field.value, end-date-field.value) * Clock.minutes-per-day
+            + Workspace.minutes-of(end-time-field.value) - Workspace.minutes-of(start-time-field.value);
+    }
+
+    // Puts the end `duration-minutes` after the start; all-day events keep their day count.
+    function follow-start() {
+        if start-date-field.value == "" {
+            return;
+        }
+        if root.all-day || start-time-field.value == "" {
+            root.keep-end-after-start();
+            return;
+        }
+        let end = Workspace.minutes-of(start-time-field.value) + root.duration-minutes;
+        let days = floor(end / Clock.minutes-per-day);
+        end-date-field.set-value(Workspace.shift-date(start-date-field.value, days));
+        end-time-field.set-value(Workspace.time-of-minutes(end - days * Clock.minutes-per-day));
+    }
+
+    function remember-duration() {
+        if root.total-minutes > 0 {
+            root.duration-minutes = root.total-minutes;
+        }
+    }
+
+    function keep-end-after-start() {
+        if end-date-field.value == "" || Workspace.days-between(start-date-field.value, end-date-field.value) < 0 {
+            end-date-field.set-value(start-date-field.value);
+        }
+    }
+
+    function set-all-day(all-day: bool) {
+        root.all-day = all-day;
+        if start-date-field.value != "" {
+            root.keep-end-after-start();
+        }
+        root.edited();
+    }
+
+    Rectangle {
+        height: root.row-height;
+
+        start-date-field := DateField {
+            label: "Start date";
+            caption: "Starts";
+            x: 0;
+            width: parent.width - self.x - (root.all-day ? 0px : root.time-width + root.column-gap);
+            today: root.today;
+            edited => {
+                root.follow-start();
+                root.edited();
+            }
+            completed => {
+                if root.all-day {
+                    end-date-field.focus-first-open();
+                } else {
+                    start-time-field.focus-first-open();
+                }
+            }
+            accepted => { root.accepted(); }
+        }
+        start-time-field := TimeField {
+            label: "Start time";
+            x: parent.width - self.width;
+            width: root.time-width;
+            visible: !root.all-day;
+            list-open: root.open-list == EditorPopover.start-time;
+            edited => {
+                root.follow-start();
+                root.edited();
+            }
+            completed => { end-date-field.focus-first-open(); }
+            accepted => { root.accepted(); }
+            open-list => { root.request-list(EditorPopover.start-time); }
+        }
+    }
+
+    Rectangle {
+        height: root.row-height;
+
+        end-date-field := DateField {
+            label: "End date";
+            caption: "Ends";
+            x: 0;
+            width: parent.width - self.x - (root.all-day ? 0px : root.time-width + root.column-gap);
+            today: root.today;
+            edited => {
+                root.remember-duration();
+                root.edited();
+            }
+            completed => {
+                if !root.all-day {
+                    end-time-field.focus-first-open();
+                }
+            }
+            accepted => { root.accepted(); }
+        }
+        end-time-field := TimeField {
+            label: "End time";
+            x: parent.width - self.width;
+            width: root.time-width;
+            visible: !root.all-day;
+            force-invalid: root.end-time-invalid;
+            list-open: root.open-list == EditorPopover.end-time;
+            edited => {
+                root.remember-duration();
+                root.edited();
+            }
+            accepted => { root.accepted(); }
+            open-list => { root.request-list(EditorPopover.end-time); }
+        }
+    }
+
+    Rectangle {
+        height: all-day-box.min-height;
+
+        all-day-box := Checkbox {
+            // Stays inside the form: a negative x would push the focus ring past the scroll clip.
+            x: 0;
+            font-size: FieldMetrics.font-size;
+            width: self.min-width;
+            text: "All day";
+            checked: root.all-day;
+            toggled(checked) => { root.set-all-day(checked); }
+        }
+        Text {
+            visible: !root.all-day && root.total-minutes > 0;
+            x: all-day-box.x + all-day-box.width;
+            width: parent.width - self.x;
+            height: parent.height;
+            horizontal-alignment: right;
+            text: root.total-minutes > 0 ? Workspace.duration-label(root.total-minutes) : "";
+            color: Theme.color-alt;
+            font-size: Theme.em * 0.72;
+            vertical-alignment: center;
+        }
+    }
+}

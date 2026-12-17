@@ -1,0 +1,79 @@
+import { Theme } from "../theme.slint";
+import { Workspace } from "../workspace.slint";
+import { PanelMode } from "../types.slint";
+import { CalendarRow } from "calendar-row.slint";
+import { ScrollList } from "scroll-list.slint";
+
+// Calendars section under the agenda: visibility, colors and
+// drag reorder. Shown only with the agenda. Sized to its content
+// (heading directly above the rows) so the agenda above takes the flexible height.
+export component VisibilityList inherits Rectangle {
+    // Rows visible before the list scrolls.
+    property <int> visible-rows: 6;
+    property <length> row-height: Theme.em * 2.2;
+    property <int> drag-from: -1;
+    property <int> drop-index: -1;
+    // Calendar last moved with Up/Down; the row showing it after the reorder takes the focus.
+    property <string> keyboard-moved-id;
+    property <length> heading-height: Theme.em * 1.4;
+    property <length> heading-gap: Theme.em * 0.35;
+    property <length> list-height: min(Workspace.calendars.length, root.visible-rows) * root.row-height;
+
+    height: Workspace.panel-mode == PanelMode.agenda ? root.heading-height + root.heading-gap + root.list-height : 0px;
+
+    function preview-drop(dy: length) {
+        root.drop-index = max(0, min(Workspace.calendars.length - 1, root.drag-from + round(dy / root.row-height)));
+    }
+    function finish-drag() {
+        if root.drag-from >= 0 && root.drop-index >= 0 && root.drop-index != root.drag-from {
+            Workspace.reorder-calendars(root.drag-from, root.drop-index);
+        }
+        root.cancel-drag();
+    }
+    function cancel-drag() {
+        root.drag-from = -1;
+        root.drop-index = -1;
+    }
+
+    if Workspace.panel-mode == PanelMode.agenda: VerticalLayout {
+        spacing: root.heading-gap;
+
+        Text {
+            height: root.heading-height;
+            text: "Calendars";
+            color: Theme.color;
+            font-size: Theme.em;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        ScrollList {
+            height: root.list-height;
+            fade-height: Theme.em * 1.1;
+
+            for calendar[index] in Workspace.calendars: CalendarRow {
+                calendar: calendar;
+                is-dragged: root.drag-from == index;
+                drop-above: root.drag-from >= 0 && root.drop-index == index && index < root.drag-from;
+                drop-below: root.drag-from >= 0 && root.drop-index == index && index > root.drag-from;
+                drag-moved(dy) => {
+                    root.drag-from = index;
+                    root.preview-drop(dy);
+                }
+                drag-finished => { root.finish-drag(); }
+                drag-cancelled => { root.cancel-drag(); }
+                receives-moved-focus: root.keyboard-moved-id == calendar.id;
+                grip-focus-lost => {
+                    if root.keyboard-moved-id == calendar.id {
+                        root.keyboard-moved-id = "";
+                    }
+                }
+                step(direction) => {
+                    if index + direction >= 0 && index + direction < Workspace.calendars.length {
+                        root.keyboard-moved-id = calendar.id;
+                        Workspace.reorder-calendars(index, index + direction);
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,54 @@
+import { Theme } from "../theme.slint";
+import { Workspace } from "../workspace.slint";
+import { AgendaCard } from "agenda-card.slint";
+import { ScrollList } from "scroll-list.slint";
+
+// Agenda of the selected day: day summary,
+// scrollable event cards, empty state. "Today" and "+ New" live in the window header.
+export component AgendaPanel inherits Rectangle {
+    VerticalLayout {
+        spacing: Theme.em * 0.65;
+
+        VerticalLayout {
+            vertical-stretch: 0;
+            spacing: Theme.em * 0.1;
+            Text {
+                text: Workspace.selected-date-label;
+                color: Theme.color;
+                font-size: Theme.em;
+                font-weight: 600;
+                overflow: elide;
+            }
+            Text {
+                text: Workspace.agenda-events.length + (Workspace.agenda-events.length == 1 ? " event" : " events");
+                color: Theme.color-alt;
+                font-size: Theme.em * 0.78;
+                overflow: elide;
+            }
+        }
+
+        // Takes all height left by the summary; the list scrolls inside it.
+        list-area := Rectangle {
+            vertical-stretch: 1;
+
+            ScrollList {
+                y: 0;
+                width: list-area.width;
+                height: list-area.height;
+                spacing: Theme.em * 0.45;
+                for event in Workspace.agenda-events: AgendaCard {
+                    event: event;
+                    clicked => { Workspace.open-event(event); }
+                }
+            }
+
+            if Workspace.agenda-events.length == 0: Text {
+                text: "No events on this day";
+                color: Theme.color-alt;
+                font-size: Theme.em * 0.78;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
