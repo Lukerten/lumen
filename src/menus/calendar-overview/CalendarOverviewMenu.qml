@@ -6,7 +6,7 @@ import ".."
 Menu {
     id: root
 
-    signal openWorkspaceRequested(string date)
+    signal openCalendarRequested(string date)
 
     menuName: "calendar-overview"
     contentPadding: root.em * 1.2
@@ -106,7 +106,7 @@ Menu {
                 width: parent.width
                 palette: root
                 date: root.todayKey
-                onOpenWorkspaceRequested: date => root.openWorkspaceRequested(date)
+                onOpenCalendarRequested: date => root.openCalendarRequested(date)
             }
         }
     }

@@ -41,18 +41,12 @@ Text {
         active: Config.serviceEnable("calendar")
         sourceComponent: Component {
             CalendarOverviewMenu {
-                onOpenWorkspaceRequested: date => {
+                onOpenCalendarRequested: date => {
                     calendarMenu.item?.close();
-                    workspaceMenu.openOnDate(date);
+                    Actions.run("lumen-calendar --date " + date);
                 }
             }
         }
-    }
-
-    CalendarWorkspaceMenu {
-        id: workspaceMenu
-
-        screenName: root.monitorName
     }
 
     ClickArea {

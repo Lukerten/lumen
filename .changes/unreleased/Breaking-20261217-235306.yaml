@@ -1,0 +1,3 @@
+kind: Breaking
+body: Remove the calendar-workspace menu and its menus.calendar-workspace options; "Open calendar" in the calendar overview now launches lumen-calendar on the selected day.
+time: 2026-12-17T23:53:06+01:00

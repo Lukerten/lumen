@@ -26,7 +26,10 @@ in {
       type = types.package;
       default = import ../../../package.nix {
         inherit pkgs;
-        perSystem.self.calendarctl = pkgs.callPackage ../../../packages/calendarctl.nix {};
+        perSystem.self = {
+          calendarctl = pkgs.callPackage ../../../packages/calendarctl.nix {};
+          lumen-calendar = pkgs.callPackage ../../../packages/lumen-calendar.nix {};
+        };
       };
     };
 

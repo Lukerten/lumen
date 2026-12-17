@@ -5,7 +5,7 @@ Row {
     id: root
 
     required property var palette
-    signal openWorkspaceRequested(string date)
+    signal openCalendarRequested(string date)
     required property string date
     readonly property real em: Config.fontSizeMedium
     readonly property int labelSize: Math.round(root.em * 0.875)
@@ -54,7 +54,7 @@ Row {
         MouseArea {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
-            onClicked: root.openWorkspaceRequested(root.date)
+            onClicked: root.openCalendarRequested(root.date)
         }
     }
 }
