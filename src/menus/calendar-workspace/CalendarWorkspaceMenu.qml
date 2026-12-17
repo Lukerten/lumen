@@ -22,33 +22,31 @@ Menu {
         implicitHeight: root.preferredContentHeight
 
         CalendarWorkspaceController {
-            id: workspace
+            id: controller
             width: 0
             height: 0
             visible: false
             opened: root.opened
         }
 
-        Column {
+        Loader {
             anchors.fill: parent
-            spacing: 0
+            active: root.opened
 
-            CalendarWorkspaceContent {
-                width: parent.width
-                height: parent.height
+            sourceComponent: CalendarWorkspaceContent {
                 palette: root
-                workspace: workspace
+                workspace: controller
             }
         }
     }
 
     function openOnDate(date) {
-        workspace.selectDate(new Date(date + "T12:00:00"));
+        controller.selectDate(new Date(date + "T12:00:00"));
         if (!root.opened) {
-            workspace.preserveDateOnOpen = true;
+            controller.preserveDateOnOpen = true;
             root.open();
         } else {
-            Qt.callLater(workspace.refresh);
+            Qt.callLater(controller.refresh);
         }
     }
 }
