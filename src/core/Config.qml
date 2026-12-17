@@ -61,6 +61,10 @@ YamlFile {
     readonly property string menusBackgroundAccent: optionalKey("menus.background-accent") ?? backgroundAccent
     readonly property string menusBackgroundAlt: optionalKey("menus.background-alt") ?? backgroundAlt
 
+    function serviceEnable(slug) {
+        return optionalKey("services." + slug + ".enable") ?? true;
+    }
+
     // Action defaults from each module.json, exported by lumen-launch.sh.
     readonly property var moduleDefaults: parseModuleDefaults()
 

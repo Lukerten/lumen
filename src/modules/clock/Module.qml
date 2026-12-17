@@ -35,14 +35,17 @@ Text {
         text: root.text
     }
 
-    CalendarOverviewMenu {
+    Loader {
         id: calendarMenu
 
-        screenName: root.monitorName
-
-        onOpenWorkspaceRequested: date => {
-            calendarMenu.close();
-            workspaceMenu.openOnDate(date);
+        active: Config.serviceEnable("calendar")
+        sourceComponent: Component {
+            CalendarOverviewMenu {
+                onOpenWorkspaceRequested: date => {
+                    calendarMenu.item?.close();
+                    workspaceMenu.openOnDate(date);
+                }
+            }
         }
     }
 
@@ -55,6 +58,6 @@ Text {
     ClickArea {
         anchors.fill: parent
         moduleName: "clock"
-        leftBuiltIn: () => calendarMenu.toggle()
+        leftBuiltIn: () => calendarMenu.item?.toggle()
     }
 }
