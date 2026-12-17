@@ -19,5 +19,10 @@ in {
     directory = ../../src/services;
     manifest = "service.json";
   };
+  discoverApps = import ./discover-modules.nix {
+    inherit lib;
+    directory = ../../src/app;
+    manifest = "app.json";
+  };
   pruneConfig = import ./prune-config.nix {inherit lib;};
 }

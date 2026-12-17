@@ -14,6 +14,7 @@ in {
     ./bar.nix
     ./config.nix
     ./font.nix
+    ./apps.nix
     ./menus.nix
     ./modules.nix
     ./services.nix

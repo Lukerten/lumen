@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import "../../app"
 import "../../core"
 import "../../menus"
 
@@ -43,7 +44,7 @@ Text {
             CalendarOverviewMenu {
                 onOpenCalendarRequested: date => {
                     calendarMenu.item?.close();
-                    Actions.run("lumen-calendar --date " + date);
+                    CalendarApp.open(date);
                 }
             }
         }
