@@ -112,13 +112,13 @@ impl Bridge {
         let bridge = self.clone();
         global.on_move_event(move |event, target, start, end, scope| {
             bridge.update(|workspace| {
-                workspace.perform(move_action(
+                workspace.perform(Ok(move_action(
                     &event,
                     &target,
                     &start,
                     &end,
                     recurrence_scope(scope),
-                ))
+                )))
             })
         });
         let bridge = self.clone();
@@ -281,20 +281,20 @@ fn move_action(
     start: &str,
     end: &str,
     scope: Option<RecurrenceScope>,
-) -> Result<CalendarAction, ActionError> {
+) -> CalendarAction {
     let event = EventRef {
         calendar_id: event.calendar_id.to_string(),
         uid: event.uid.to_string(),
         recurring: event.recurring,
         recurrence_id: (!event.recurrence_id.is_empty()).then(|| event.recurrence_id.to_string()),
     };
-    Ok(CalendarAction::Move {
+    CalendarAction::Move {
         event,
         target_calendar_id: target.to_owned(),
         start: start.to_owned(),
         end: end.to_owned(),
         scope,
-    })
+    }
 }
 
 fn recurrence_scope(scope: crate::RecurrenceScope) -> Option<RecurrenceScope> {

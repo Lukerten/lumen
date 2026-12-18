@@ -178,7 +178,6 @@ impl<'a> Frame<'a> {
 
 fn render_selected_date(global: &WorkspaceGlobal, workspace: &Workspace) {
     let selected = workspace.state().selected_date;
-    global.set_selected_date(selected.to_string().into());
     global.set_selected_date_label(period::day_label(selected).into());
     global.set_title_text(period::title(selected).into());
 }

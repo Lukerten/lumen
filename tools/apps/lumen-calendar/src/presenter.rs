@@ -148,10 +148,6 @@ pub fn details(details: Option<&EventDetails>) -> EventDetailsUi {
         loaded: true,
         description: text(&details.description),
         location: text(&details.location),
-        organizer: text(&details.organizer),
-        url: text(&details.url),
-        status: text(&details.status),
-        recurrence_rule: text(&details.recurrence_rule),
     }
 }
 

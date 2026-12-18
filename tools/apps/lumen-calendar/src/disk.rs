@@ -1,10 +1,10 @@
 //! Backend over the vdir tree in ~/Calendars, using the calendar crate in-process.
 
-use std::{path::PathBuf, str::FromStr};
+use std::str::FromStr;
 
 use calendar::{
-    CalendarEventOccurrence, Date, DateRange, apply_preferences, calendar_event_details,
-    discover_calendars, events_in_calendars,
+    CalendarEventOccurrence, Date, DateRange, calendar_event_details, events_in_calendars,
+    load_calendars,
 };
 
 use crate::{
@@ -14,27 +14,7 @@ use crate::{
     period::Period,
 };
 
-/// Same defaults as calendarctl: ~/Calendars and $XDG_CONFIG_HOME/lumen/calendar.yaml.
-pub struct CalendarPaths {
-    pub root: PathBuf,
-    pub config: PathBuf,
-}
-
-impl CalendarPaths {
-    pub fn from_env() -> Result<Self, String> {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .ok_or("HOME is not set")?;
-        let config_home = match std::env::var_os("XDG_CONFIG_HOME") {
-            Some(path) if !path.is_empty() => PathBuf::from(path),
-            _ => home.join(".config"),
-        };
-        Ok(Self {
-            root: home.join("Calendars"),
-            config: config_home.join("lumen/calendar.yaml"),
-        })
-    }
-}
+pub use calendar::CalendarPaths;
 
 pub struct DiskBackend {
     paths: CalendarPaths,
@@ -48,13 +28,9 @@ impl DiskBackend {
 
 impl CalendarBackend for DiskBackend {
     fn calendars(&self) -> Result<Loaded<Vec<CalendarEntry>>, ActionError> {
-        let mut discovery =
-            discover_calendars(&self.paths.root).map_err(load_error("calendars"))?;
-        let mut warnings = discovery.warnings;
-        warnings.extend(
-            apply_preferences(&mut discovery.calendars, &self.paths.config)
-                .map_err(load_error("calendar settings"))?,
-        );
+        let discovery = load_calendars(&self.paths.root, &self.paths.config)
+            .map_err(load_error("calendars"))?;
+        let warnings = discovery.warnings;
         let value = discovery
             .calendars
             .into_iter()
@@ -79,8 +55,13 @@ impl CalendarBackend for DiskBackend {
                 warnings: Vec::new(),
             });
         }
-        let query = events_in_calendars(&self.paths.root, date_range(period)?, calendar_ids)
-            .map_err(load_error("events"))?;
+        let query = events_in_calendars(
+            &self.paths.root,
+            &self.paths.config,
+            date_range(period)?,
+            calendar_ids,
+        )
+        .map_err(load_error("events"))?;
         let value = query.events.into_iter().map(occurrence).collect();
         Ok(Loaded {
             value,
@@ -89,17 +70,13 @@ impl CalendarBackend for DiskBackend {
     }
 
     fn details(&self, calendar_id: &str, uid: &str) -> Result<Option<EventDetails>, ActionError> {
-        let result = calendar_event_details(&self.paths.root, calendar_id, uid)
+        let result = calendar_event_details(&self.paths.root, &self.paths.config, calendar_id, uid)
             .map_err(load_error("event details"))?;
         Ok(result.details.map(|found| {
             let details = found.details;
             EventDetails {
                 description: details.description,
                 location: details.location,
-                organizer: details.organizer,
-                url: details.url,
-                status: details.status,
-                recurrence_rule: details.recurrence_rule,
             }
         }))
     }

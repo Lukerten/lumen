@@ -86,10 +86,6 @@ pub struct EventKey {
 pub struct EventDetails {
     pub description: Option<String>,
     pub location: Option<String>,
-    pub organizer: Option<String>,
-    pub url: Option<String>,
-    pub status: Option<String>,
-    pub recurrence_rule: Option<String>,
 }
 
 fn parse_moment(value: &str) -> Option<DateTime> {

@@ -21,7 +21,8 @@ pub struct Workspace {
     /// Bumped whenever a reload yields different calendars / events.
     calendars_revision: u64,
     events_revision: u64,
-    details: Option<EventDetails>,
+    /// Keyed by the event they were loaded for, so they never outlive its selection.
+    details: Option<(EventKey, EventDetails)>,
     status: String,
     error: String,
 }
@@ -64,7 +65,8 @@ impl Workspace {
     }
 
     pub fn details(&self) -> Option<&EventDetails> {
-        self.details.as_ref()
+        let (key, details) = self.details.as_ref()?;
+        (self.state.selected_event.as_ref() == Some(key)).then_some(details)
     }
 
     pub fn selected_event(&self) -> Option<&Occurrence> {
@@ -109,10 +111,11 @@ impl Workspace {
         else {
             return self.fail(ActionError("That event is no longer loaded".into()));
         };
-        let (calendar_id, uid) = (key.calendar_id.clone(), key.uid.clone());
-        self.navigate(|state| state.open_event(key, date));
-        match self.backend.details(&calendar_id, &uid) {
-            Ok(details) => self.details = details,
+        self.details = None;
+        let loaded = self.backend.details(&key.calendar_id, &key.uid);
+        self.navigate(|state| state.open_event(key.clone(), date));
+        match loaded {
+            Ok(details) => self.details = details.map(|details| (key, details)),
             Err(error) => self.fail(error),
         }
     }
@@ -121,7 +124,7 @@ impl Workspace {
     pub fn initial_draft(&self) -> InitialDraft {
         match (self.state.editor, self.selected_event()) {
             (EditorAction::Edit | EditorAction::Move, Some(event)) => {
-                draft::event_draft(event, self.details.as_ref())
+                draft::event_draft(event, self.details())
             }
             _ => {
                 let calendar_id = self
@@ -239,8 +242,7 @@ impl Workspace {
         let success = success_message(action.as_ref().ok());
         match action.and_then(|action| self.backend.apply(action)) {
             Ok(()) => {
-                self.state = self.state.clone().close_panel();
-                self.details = None;
+                self.navigate(WorkspaceState::close_panel);
                 self.reload();
                 self.status = success.into();
             }
@@ -291,19 +293,15 @@ impl Workspace {
     }
 
     fn current_values(&self, event: &Occurrence) -> EventValues {
-        let details = self.details.as_ref();
+        let details = self.details();
         EventValues {
             calendar_id: event.calendar_id.clone(),
             title: event.title.clone(),
             start: event.local_start.clone(),
             end: event.local_end.clone(),
             all_day: event.all_day,
-            description: details
-                .map(|details| details.description.clone())
-                .unwrap_or_default(),
-            location: details
-                .map(|details| details.location.clone())
-                .unwrap_or_default(),
+            description: details.and_then(|details| details.description.clone()),
+            location: details.and_then(|details| details.location.clone()),
         }
     }
 
@@ -363,6 +361,8 @@ mod tests {
         changes::{Changed, Snapshot},
         period::Period,
     };
+
+    const UNREADABLE_UID: &str = "review";
 
     #[derive(Default)]
     struct Calls {
@@ -448,8 +448,11 @@ mod tests {
         fn details(
             &self,
             _calendar_id: &str,
-            _uid: &str,
+            uid: &str,
         ) -> Result<Option<EventDetails>, ActionError> {
+            if uid == UNREADABLE_UID {
+                return Err(ActionError("unreadable event".into()));
+            }
             Ok(Some(EventDetails {
                 location: Some("Room 1".into()),
                 ..EventDetails::default()
@@ -517,6 +520,22 @@ mod tests {
                 .and_then(|details| details.location.as_deref()),
             Some("Room 1")
         );
+    }
+
+    #[test]
+    fn failing_to_load_details_never_shows_the_previous_events_details() {
+        let (mut workspace, _) = workspace(false);
+        workspace.open_event(standup());
+        workspace.open_event(EventKey {
+            uid: UNREADABLE_UID.into(),
+            local_start: "2026-12-18T14:00:00".into(),
+            ..standup()
+        });
+        assert_eq!(workspace.error(), "unreadable event");
+        assert_eq!(workspace.details(), None);
+        workspace.open_editor(EditorAction::Edit);
+        let draft = workspace.initial_draft().draft;
+        assert_eq!((draft.title.as_str(), draft.location), ("Review", None));
     }
 
     #[test]

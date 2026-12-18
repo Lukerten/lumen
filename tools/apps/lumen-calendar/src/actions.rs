@@ -160,7 +160,13 @@ fn edit(paths: &CalendarPaths, request: &EventEdit) -> Result<(), ActionError> {
     let scope = *scope;
     check_series_calendar(event.series_calendar(), &changes.calendar_id, scope)?;
     let (recurrence_scope, recurrence_id) = resolve_scope(event, scope)?;
-    if let Some(patch) = text_patch(original, changes) {
+    let changes_calendar = original.calendar_id != changes.calendar_id;
+    let patch = if changes_calendar {
+        text_patch(original, changes)
+    } else {
+        schedule_patch(original, changes, text_patch(original, changes))
+    };
+    if !is_empty(&patch) {
         edit_event(
             &paths.root,
             &event.calendar_id,
@@ -171,7 +177,7 @@ fn edit(paths: &CalendarPaths, request: &EventEdit) -> Result<(), ActionError> {
         )
         .map_err(failed("Could not edit event"))?;
     }
-    if !moves(original, changes) {
+    if !changes_calendar {
         return Ok(());
     }
     relocate(
@@ -259,25 +265,39 @@ fn resolve_scope(
     }
 }
 
-fn text_patch(original: &EventValues, changes: &EventValues) -> Option<EventPatch> {
+fn text_patch(original: &EventValues, changes: &EventValues) -> EventPatch {
     let changed = |before: &Option<String>, after: &Option<String>| {
         let after = non_empty(after);
         (non_empty(before) != after).then_some(after)
     };
-    let patch = EventPatch {
+    EventPatch {
         summary: (original.title != changes.title).then(|| changes.title.clone()),
         description: changed(&original.description, &changes.description),
         location: changed(&original.location, &changes.location),
         ..EventPatch::default()
-    };
-    let empty = patch.summary.is_none() && patch.description.is_none() && patch.location.is_none();
-    (!empty).then_some(patch)
+    }
 }
 
-fn moves(original: &EventValues, changes: &EventValues) -> bool {
-    original.start != changes.start
-        || original.end != changes.end
-        || original.calendar_id != changes.calendar_id
+/// Adds the new start and end when either changed; the domain crate requires
+/// a start whenever an end is patched, so both always travel together.
+fn schedule_patch(original: &EventValues, changes: &EventValues, patch: EventPatch) -> EventPatch {
+    if original.start == changes.start && original.end == changes.end {
+        return patch;
+    }
+    EventPatch {
+        start: Some(changes.start.clone()),
+        end: Some(changes.end.clone()),
+        ..patch
+    }
+}
+
+fn is_empty(patch: &EventPatch) -> bool {
+    patch.start.is_none()
+        && patch.end.is_none()
+        && patch.summary.is_none()
+        && patch.description.is_none()
+        && patch.location.is_none()
+        && patch.reminders.is_none()
 }
 
 fn non_empty(value: &Option<String>) -> Option<String> {
@@ -355,8 +375,9 @@ mod tests {
     }
 
     #[test]
-    fn unchanged_text_produces_no_patch() {
-        assert!(text_patch(&values(), &values()).is_none());
+    fn unchanged_values_produce_an_empty_patch() {
+        let patch = schedule_patch(&values(), &values(), text_patch(&values(), &values()));
+        assert!(is_empty(&patch));
     }
 
     #[test]
@@ -365,20 +386,21 @@ mod tests {
             description: Some("notes".into()),
             ..values()
         };
-        let patch = text_patch(&original, &values()).expect("patch");
+        let patch = text_patch(&original, &values());
         assert_eq!(patch.description, Some(None));
         assert_eq!(patch.summary, None);
     }
 
     #[test]
-    fn time_or_calendar_changes_require_a_move() {
-        assert!(!moves(&values(), &values()));
-        assert!(moves(
-            &values(),
-            &EventValues {
-                calendar_id: "home".into(),
-                ..values()
-            }
-        ));
+    fn time_changes_join_the_text_patch() {
+        let changes = EventValues {
+            title: "Sync".into(),
+            end: "2026-12-17T09:30:00".into(),
+            ..values()
+        };
+        let patch = schedule_patch(&values(), &changes, text_patch(&values(), &changes));
+        assert_eq!(patch.summary.as_deref(), Some("Sync"));
+        assert_eq!(patch.start.as_deref(), Some("2026-12-17T09:00:00"));
+        assert_eq!(patch.end.as_deref(), Some("2026-12-17T09:30:00"));
     }
 }

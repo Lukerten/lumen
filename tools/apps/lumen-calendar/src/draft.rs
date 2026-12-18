@@ -73,12 +73,8 @@ pub fn event_draft(event: &Occurrence, details: Option<&EventDetails>) -> Initia
         start_time: time_or(range.start_time, DEFAULT_START_TIME),
         end_date: range.end_date,
         end_time: time_or(range.end_time, DEFAULT_END_TIME),
-        description: details
-            .map(|details| details.description.clone())
-            .unwrap_or_default(),
-        location: details
-            .map(|details| details.location.clone())
-            .unwrap_or_default(),
+        description: details.and_then(|details| details.description.clone()),
+        location: details.and_then(|details| details.location.clone()),
     };
     let duration_minutes = timed_duration(&draft).unwrap_or(DEFAULT_DURATION_MINUTES);
     InitialDraft {
@@ -217,13 +213,17 @@ fn timed_range(draft: &EventDraft, start_date: Date) -> Result<(String, String),
 /// A timed event ending on its start day at or before its start time; checked independently
 /// of the other rules so the editor can flag the end time while the user types.
 pub fn end_time_not_after_start(draft: &EventDraft) -> bool {
-    let times = (parse_time(&draft.start_time), parse_time(&draft.end_time));
-    let (Some(start_time), Some(end_time), Some(start_date)) =
-        (times.0, times.1, parse_date(&draft.start_date))
-    else {
+    if draft.all_day {
+        return false;
+    }
+    let (Some(start_time), Some(end_time), Some(start_date)) = (
+        parse_time(&draft.start_time),
+        parse_time(&draft.end_time),
+        parse_date(&draft.start_date),
+    ) else {
         return false;
     };
-    !draft.all_day && parse_date(&draft.end_date) == Some(start_date) && end_time <= start_time
+    parse_date(&draft.end_date) == Some(start_date) && end_time <= start_time
 }
 
 /// An empty end date means a single day; the stored end is the day after the last.

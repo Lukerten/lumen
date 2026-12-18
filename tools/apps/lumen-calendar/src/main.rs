@@ -91,19 +91,22 @@ impl Args {
 fn backend(args: &Args) -> Result<Box<dyn CalendarBackend>, String> {
     Ok(match args.bench {
         Some(count) => Box::new(BenchBackend::new(count)),
-        None => Box::new(DiskBackend::new(CalendarPaths::from_env()?)),
+        None => Box::new(DiskBackend::new(
+            CalendarPaths::from_env().map_err(|error| error.to_string())?,
+        )),
     })
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let started = Instant::now();
     let args = parse_args()?;
-    let listener = match args.is_single_instance() {
-        true => match instance::acquire(&args.request())? {
+    let listener = if args.is_single_instance() {
+        match instance::acquire(&args.request())? {
             Instance::Primary(listener) => Some(listener),
             Instance::Forwarded => return Ok(()),
-        },
-        false => None,
+        }
+    } else {
+        None
     };
     let theme = theme::load()?;
 

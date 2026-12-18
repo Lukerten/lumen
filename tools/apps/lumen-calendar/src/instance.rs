@@ -41,18 +41,27 @@ trait Transport {
     fn clear_stale(&self) -> io::Result<()>;
 }
 
+/// Binding first makes the bind itself the arbiter: an occupied endpoint is probed by
+/// forwarding, and only an endpoint nobody answers on is cleared, so a concurrently
+/// starting instance's fresh socket is never unlinked.
 fn acquire_with(transport: Box<dyn Transport>, request: &Request) -> io::Result<Instance> {
-    if forward(transport.as_ref(), request)? {
-        return Ok(Instance::Forwarded);
+    if let Some(instance) = try_bind_or_forward(transport.as_ref(), request)? {
+        return Ok(instance);
     }
     transport.clear_stale()?;
+    try_bind_or_forward(transport.as_ref(), request)?
+        .ok_or_else(|| io::Error::new(ErrorKind::AddrInUse, "instance socket stays unreachable"))
+}
+
+/// Returns `None` when the endpoint is taken but nobody answers on it.
+fn try_bind_or_forward(
+    transport: &dyn Transport,
+    request: &Request,
+) -> io::Result<Option<Instance>> {
     match transport.bind() {
-        Ok(incoming) => Ok(Instance::Primary(Listener { incoming })),
+        Ok(incoming) => Ok(Some(Instance::Primary(Listener { incoming }))),
         Err(error) if error.kind() == ErrorKind::AddrInUse => {
-            if forward(transport.as_ref(), request)? {
-                return Ok(Instance::Forwarded);
-            }
-            Err(error)
+            Ok(forward(transport, request)?.then_some(Instance::Forwarded))
         }
         Err(error) => Err(error),
     }
@@ -272,8 +281,12 @@ mod tests {
         }
 
         fn bind(&self) -> io::Result<Incoming> {
+            let mut bound = self.bound.lock().unwrap();
+            if bound.is_some() {
+                return Err(ErrorKind::AddrInUse.into());
+            }
             let (sender, receiver) = mpsc::channel();
-            *self.bound.lock().unwrap() = Some(sender);
+            *bound = Some(sender);
             Ok(Box::new(receiver.into_iter().map(Ok)))
         }
 
