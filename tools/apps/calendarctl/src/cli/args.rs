@@ -111,6 +111,9 @@ pub(super) struct EventListArgs {
     /// Restrict results to these calendar IDs. Repeat to select multiple calendars.
     #[arg(long = "calendar", value_name = "ID")]
     pub(super) calendars: Vec<String>,
+    /// Include hidden calendars in the results.
+    #[arg(long)]
+    pub(super) include_hidden: bool,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -128,13 +131,13 @@ pub(super) enum FrequencyArg {
     Yearly,
 }
 
-impl FrequencyArg {
-    pub(super) fn as_rule(self) -> &'static str {
-        match self {
-            Self::Daily => "DAILY",
-            Self::Weekly => "WEEKLY",
-            Self::Monthly => "MONTHLY",
-            Self::Yearly => "YEARLY",
+impl From<FrequencyArg> for calendar::Frequency {
+    fn from(value: FrequencyArg) -> Self {
+        match value {
+            FrequencyArg::Daily => Self::Daily,
+            FrequencyArg::Weekly => Self::Weekly,
+            FrequencyArg::Monthly => Self::Monthly,
+            FrequencyArg::Yearly => Self::Yearly,
         }
     }
 }
@@ -150,16 +153,16 @@ pub(super) enum WeekdayArg {
     Su,
 }
 
-impl WeekdayArg {
-    pub(super) fn as_rule(self) -> &'static str {
-        match self {
-            Self::Mo => "MO",
-            Self::Tu => "TU",
-            Self::We => "WE",
-            Self::Th => "TH",
-            Self::Fr => "FR",
-            Self::Sa => "SA",
-            Self::Su => "SU",
+impl From<WeekdayArg> for calendar::Weekday {
+    fn from(value: WeekdayArg) -> Self {
+        match value {
+            WeekdayArg::Mo => Self::Monday,
+            WeekdayArg::Tu => Self::Tuesday,
+            WeekdayArg::We => Self::Wednesday,
+            WeekdayArg::Th => Self::Thursday,
+            WeekdayArg::Fr => Self::Friday,
+            WeekdayArg::Sa => Self::Saturday,
+            WeekdayArg::Su => Self::Sunday,
         }
     }
 }

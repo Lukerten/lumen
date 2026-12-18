@@ -1,6 +1,12 @@
-use std::io::{self, IsTerminal, Write};
+use std::{
+    error::Error,
+    io::{self, IsTerminal, Write},
+    path::Path,
+};
 
-use super::*;
+use calendar::{RecurrenceScope, load_calendars};
+
+use super::{args::ScopeArg, output::print_warnings};
 
 pub(super) fn is_interactive() -> bool {
     io::stdin().is_terminal() && io::stderr().is_terminal()

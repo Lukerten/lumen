@@ -5,21 +5,26 @@ use std::{
 };
 
 use calendar::{
-    CalendarPaths, CalendarPreferencePatch, DateRange, EventDraft, EventPatch, RecurrenceScope,
-    ReminderPatch, add_event, calendar_event_details, delete_event, edit_event, event_is_recurring,
-    events_in_calendars, load_calendars, move_event, reorder_calendars, update_preferences,
+    CalendarFilter, CalendarPaths, CalendarPreferencePatch, DateRange, EventDraft, EventPatch,
+    ReminderPatch, add_event, agenda_in_calendars, calendar_event_details, delete_event,
+    edit_event, event_is_recurring, events_in_calendars, load_calendars, move_event,
+    reorder_calendars, update_preferences,
 };
 use clap::Parser;
 
-mod agenda;
 mod args;
 mod interactive;
 mod output;
 
-use agenda::agenda_for_calendars;
-use args::*;
-use interactive::*;
-use output::*;
+use args::{Args, CalendarCommand, Command};
+use interactive::{
+    confirm_deletion, invalid_input, is_interactive, mutation_scope, parse_reminders,
+    prompt_calendar, prompt_yes_no, recurrence_id_for, required_value,
+};
+use output::{
+    AgendaOutput, CalendarsOutput, EventsOutput, cli_error, print_warnings, write_human_agenda,
+    write_json,
+};
 
 pub(super) fn run() -> Result<(), Box<dyn Error>> {
     let args = Args::parse();
@@ -35,13 +40,15 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
             exclude_calendars,
             human,
         } => {
-            let result = agenda_for_calendars(
-                &root,
-                &config_path,
-                date,
-                &include_calendars,
-                &exclude_calendars,
-            )?;
+            let discovery = load_calendars(&root, &config_path)?;
+            let filter = CalendarFilter {
+                include: include_calendars,
+                exclude: exclude_calendars,
+                include_hidden: false,
+            };
+            let result =
+                agenda_in_calendars(&discovery.calendars, date, &filter).map_err(cli_error)?;
+            print_warnings(&discovery.warnings);
             print_warnings(&result.warnings);
             if human {
                 write_human_agenda(&result.days)?;
@@ -62,46 +69,49 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                 (false, true) => Some(false),
                 _ => None,
             };
-            if set.name.is_none()
-                && !set.reset_name
-                && visible.is_none()
-                && set.color.is_none()
-                && !set.reset_color
-            {
+            let patch = CalendarPreferencePatch {
+                name: set.name,
+                reset_name: set.reset_name,
+                visible,
+                color: set.color,
+                reset_color: set.reset_color,
+            };
+            if patch.is_empty() {
                 return Err(
                     invalid_input("calendars set requires at least one setting to change").into(),
                 );
             }
-            update_preferences(
-                &root,
-                &config_path,
-                &set.calendar,
-                CalendarPreferencePatch {
-                    name: set.name,
-                    reset_name: set.reset_name,
-                    visible,
-                    color: set.color,
-                    reset_color: set.reset_color,
-                },
-            )?;
+            update_preferences(&root, &config_path, &set.calendar, patch).map_err(cli_error)?;
             write_calendars(&root, &config_path)?;
         }
         Command::Calendars {
             command: CalendarCommand::Reorder(order),
         } => {
-            reorder_calendars(&root, &config_path, &order.calendars)?;
+            reorder_calendars(&root, &config_path, &order.calendars).map_err(cli_error)?;
             write_calendars(&root, &config_path)?;
         }
         Command::List(list) => {
-            let range = DateRange::new(list.from, list.to.unwrap_or(list.from))?;
-            let result = events_in_calendars(&root, &config_path, range, &list.calendars)?;
+            let range =
+                DateRange::new(list.from, list.to.unwrap_or(list.from)).map_err(cli_error)?;
+            let discovery = load_calendars(&root, &config_path)?;
+            let filter = CalendarFilter {
+                include: list.calendars,
+                exclude: Vec::new(),
+                include_hidden: list.include_hidden,
+            };
+            let result =
+                events_in_calendars(&discovery.calendars, range, &filter).map_err(cli_error)?;
+            print_warnings(&discovery.warnings);
             print_warnings(&result.warnings);
             write_json(&EventsOutput {
                 events: result.events,
             })?;
         }
         Command::Show { calendar, uid } => {
-            let result = calendar_event_details(&root, &config_path, &calendar, &uid)?;
+            let discovery = load_calendars(&root, &config_path)?;
+            let result =
+                calendar_event_details(&discovery.calendars, &calendar, &uid).map_err(cli_error)?;
+            print_warnings(&discovery.warnings);
             print_warnings(&result.warnings);
             let details = result.details.ok_or_else(|| {
                 io::Error::new(
@@ -154,13 +164,9 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                     description: add.description,
                     location: add.location,
                     recurrence: add.frequency.map(|frequency| calendar::RecurrenceRule {
-                        frequency: frequency.as_rule().to_owned(),
+                        frequency: frequency.into(),
                         interval: add.interval,
-                        weekdays: add
-                            .weekdays
-                            .into_iter()
-                            .map(|day| day.as_rule().to_owned())
-                            .collect(),
+                        weekdays: add.weekdays.into_iter().map(Into::into).collect(),
                         until: add.until,
                         count: add.count,
                     }),
@@ -171,12 +177,14 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                     },
                     no_reminder: add.no_reminder,
                 },
-            )?;
+            )
+            .map_err(cli_error)?;
             print_warnings(&result.warnings);
             write_json(&result)?;
         }
         Command::Edit(edit) => {
-            let recurring = event_is_recurring(&root, &edit.calendar, &edit.uid)?;
+            let recurring =
+                event_is_recurring(&root, &edit.calendar, &edit.uid).map_err(cli_error)?;
             let scope = mutation_scope(recurring, edit.scope)?;
             let recurrence_id = recurrence_id_for(scope, edit.recurrence_id)?;
             let start = match (edit.start_date, edit.start_time) {
@@ -224,13 +232,7 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                     Some(ReminderPatch::Set(parse_reminders(edit.reminders)?))
                 },
             };
-            if patch.summary.is_none()
-                && patch.start.is_none()
-                && patch.end.is_none()
-                && patch.description.is_none()
-                && patch.location.is_none()
-                && patch.reminders.is_none()
-            {
+            if patch.is_empty() {
                 return Err(invalid_input("edit requires at least one changed field").into());
             }
             let result = edit_event(
@@ -240,12 +242,14 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                 recurrence_id.as_deref(),
                 scope,
                 &patch,
-            )?;
+            )
+            .map_err(cli_error)?;
             print_warnings(&result.warnings);
             write_json(&result)?;
         }
         Command::Move(movement) => {
-            let recurring = event_is_recurring(&root, &movement.calendar, &movement.uid)?;
+            let recurring =
+                event_is_recurring(&root, &movement.calendar, &movement.uid).map_err(cli_error)?;
             let scope = mutation_scope(recurring, movement.scope)?;
             let recurrence_id = recurrence_id_for(scope, movement.recurrence_id)?;
             let result = move_event(
@@ -257,12 +261,14 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                 scope,
                 &movement.start,
                 movement.end.as_deref(),
-            )?;
+            )
+            .map_err(cli_error)?;
             print_warnings(&result.warnings);
             write_json(&result)?;
         }
         Command::Delete(delete) => {
-            let recurring = event_is_recurring(&root, &delete.calendar, &delete.uid)?;
+            let recurring =
+                event_is_recurring(&root, &delete.calendar, &delete.uid).map_err(cli_error)?;
             let scope = mutation_scope(recurring, delete.scope)?;
             let recurrence_id = recurrence_id_for(scope, delete.recurrence_id)?;
             if !delete.yes {
@@ -274,7 +280,8 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                 &delete.uid,
                 recurrence_id.as_deref(),
                 scope,
-            )?;
+            )
+            .map_err(cli_error)?;
             print_warnings(&result.warnings);
             write_json(&result)?;
         }
