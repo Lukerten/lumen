@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="72" height="48" viewBox="0 0 72 48">
+  <g inkscape:groupmode="layer" inkscape:label="Calendar — 48">
+    <path fill="#6951E8" d="M2 17Q2 6 13 6H35Q46 6 46 17V32L32 46H13Q2 46 2 35Z"/>
+    <path fill="#BDB2FF" d="M32 46V39Q32 32 39 32H46Z"/>
+    <rect x="11" y="2" width="5" height="11" rx="2.5" fill="#BDB2FF"/>
+    <rect x="32" y="2" width="5" height="11" rx="2.5" fill="#BDB2FF"/>
+    <path fill="#FFFFFF" d="M16 17H31C34 17 35 20 33 23L23 38C21 41 16 39 18 35L26 23H16A3 3 0 0 1 16 17Z"/>
+  </g>
+  <g inkscape:groupmode="layer" inkscape:label="Symbolic — 16" transform="translate(56 16)">
+  <path fill="currentColor" fill-rule="evenodd" d="M4 3V2a1 1 0 0 1 2 0v1h4V2a1 1 0 0 1 2 0v1q3 0 3 3v5l-4 4H4q-3 0-3-3V6q0-3 3-3ZM6 5H10Q12 5 11 7L8 12Q7 13.5 6 12Q5.75 11.5 6.25 10.75L8.5 7H6a1 1 0 0 1 0-2Z"/>
+  </g>
+</svg>
