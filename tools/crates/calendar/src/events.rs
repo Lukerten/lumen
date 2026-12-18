@@ -63,7 +63,7 @@ fn collect_events(
         }
     }
 
-    events.sort_by(|left, right| left.0.cmp(&right.0));
+    events.sort_by_key(|(start, _)| *start);
     result.events = events.into_iter().map(|(_, event)| event).collect();
     Ok(result)
 }

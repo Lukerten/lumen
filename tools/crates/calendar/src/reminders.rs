@@ -9,7 +9,7 @@ use ical::{
 };
 
 use crate::{
-    Calendar, Date, apply_preferences, discover_calendars,
+    Calendar, Date, load_calendars,
     source::{collect_direct_ics_files, property_text, property_true},
 };
 
@@ -52,10 +52,7 @@ pub fn reminders_until(
     now: i64,
     until: i64,
 ) -> Result<ReminderQueryResult, std::io::Error> {
-    let mut discovery = discover_calendars(root)?;
-    discovery
-        .warnings
-        .extend(apply_preferences(&mut discovery.calendars, config)?);
+    let discovery = load_calendars(root, config)?;
 
     let mut result = ReminderQueryResult {
         warnings: discovery.warnings,
@@ -231,10 +228,7 @@ fn collect_component_reminders(
             });
         }
 
-        if has_alarms(master) {
-            continue;
-        }
-        if property_true(master, "X-LUMEN-NO-REMINDER") {
+        if has_alarms(master) || property_true(master, "X-LUMEN-NO-REMINDER") {
             continue;
         }
 

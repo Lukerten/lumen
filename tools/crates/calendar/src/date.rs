@@ -90,8 +90,8 @@ impl fmt::Display for Date {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DateRange {
-    from: Date,
-    through: Date,
+    pub(crate) from: Date,
+    pub(crate) through: Date,
 }
 
 impl DateRange {

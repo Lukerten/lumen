@@ -5,16 +5,18 @@ use super::*;
 pub(super) fn apply_patch(
     event: &mut IcalCst<'_>,
     patch: &EventPatch,
-) -> Result<(), MutationError> {
-    if let Some(start) = &patch.start {
-        move_component(event, start, patch.end.as_deref())?;
-    } else if patch.end.is_some() {
-        return Err(MutationError::Invalid(
-            "an end date/time requires a start date/time".into(),
-        ));
-    }
+) -> Result<Option<(String, i64)>, MutationError> {
+    let required_timezone = match &patch.start {
+        Some(start) => move_component(event, start, patch.end.as_deref())?,
+        None if patch.end.is_some() => {
+            return Err(MutationError::Invalid(
+                "an end date/time requires a start date/time".into(),
+            ));
+        }
+        None => None,
+    };
     if let Some(summary) = &patch.summary {
-        set_text_property(event, "SUMMARY", summary)?;
+        set_or_insert_property(event, "SUMMARY", summary)?;
     }
     for (name, value) in [
         ("DESCRIPTION", &patch.description),
@@ -22,7 +24,7 @@ pub(super) fn apply_patch(
     ] {
         if let Some(value) = value {
             match value {
-                Some(value) => set_text_property(event, name, value)?,
+                Some(value) => set_or_insert_property(event, name, value)?,
                 None => remove_properties(event, &[name]),
             }
         }
@@ -44,25 +46,10 @@ pub(super) fn apply_patch(
                     event.push_component(alarm.into_static());
                 }
             }
-            ReminderPatch::None => set_text_property(event, "X-LUMEN-NO-REMINDER", "TRUE")?,
+            ReminderPatch::None => set_or_insert_property(event, "X-LUMEN-NO-REMINDER", "TRUE")?,
         }
     }
-    Ok(())
-}
-
-pub(super) fn set_text_property(
-    event: &mut IcalCst<'_>,
-    name: &str,
-    value: &str,
-) -> Result<(), MutationError> {
-    if let Some(line) = property_line_mut(event, name) {
-        line.value.set(&[value]);
-    } else {
-        let mut line = ical::tree::line::IcalLine::text(name.to_owned(), "");
-        line.value.set(&[value]);
-        event.push_line(line);
-    }
-    Ok(())
+    Ok(required_timezone)
 }
 
 pub(super) fn set_property_value(

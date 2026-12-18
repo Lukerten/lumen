@@ -27,7 +27,8 @@ pub(super) fn all_day_midnight(date: Date) -> Result<i64, std::io::Error> {
     let timezone_id = zone
         .iana_name()
         .ok_or_else(|| std::io::Error::other("system timezone has no IANA identifier"))?;
-    let local_date = format!("{date}")
+    let local_date = date
+        .to_string()
         .parse::<jiff::civil::Date>()
         .map_err(std::io::Error::other)?;
     let midnight = local_date

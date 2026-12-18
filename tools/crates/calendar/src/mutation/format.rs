@@ -93,13 +93,13 @@ pub(super) fn parse_ical_duration_seconds(value: &str) -> Result<i64, MutationEr
         ));
     }
     let mut seconds = 0_i64;
-    if date_part.ends_with('W') {
-        let weeks = parse_duration_number(&date_part[..date_part.len() - 1])?;
+    if let Some(weeks) = date_part.strip_suffix('W') {
+        let weeks = parse_duration_number(weeks)?;
         seconds = weeks
             .checked_mul(7 * 86_400)
             .ok_or_else(|| MutationError::Invalid("DURATION is too large".into()))?;
-    } else if date_part.ends_with('D') {
-        let days = parse_duration_number(&date_part[..date_part.len() - 1])?;
+    } else if let Some(days) = date_part.strip_suffix('D') {
+        let days = parse_duration_number(days)?;
         seconds = days
             .checked_mul(86_400)
             .ok_or_else(|| MutationError::Invalid("DURATION is too large".into()))?;

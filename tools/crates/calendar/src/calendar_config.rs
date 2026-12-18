@@ -64,6 +64,14 @@ impl CalendarPreference {
     }
 }
 
+/// Discovers calendars and applies configured names, visibility, colors and order.
+pub fn load_calendars(root: &Path, config: &Path) -> Result<crate::CalendarDiscovery, io::Error> {
+    let mut discovery = crate::discover_calendars(root)?;
+    let warnings = apply_preferences(&mut discovery.calendars, config)?;
+    discovery.warnings.extend(warnings);
+    Ok(discovery)
+}
+
 pub fn apply_preferences(
     calendars: &mut [Calendar],
     path: &Path,
@@ -124,10 +132,10 @@ pub fn update_preferences(
     if patch.reset_color && patch.color.is_some() {
         return Err(invalid_input("--color conflicts with --reset-color"));
     }
-    if let Some(name) = &patch.name {
-        if name.trim().is_empty() {
-            return Err(invalid_input("calendar name must not be empty"));
-        }
+    if let Some(name) = &patch.name
+        && name.trim().is_empty()
+    {
+        return Err(invalid_input("calendar name must not be empty"));
     }
     let color = patch
         .color

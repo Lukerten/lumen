@@ -1,0 +1,3 @@
+kind: Fixed
+body: Fix calendar edits that switch an all-day event to a timed one writing a TZID without its VTIMEZONE, validate edited and moved calendars before saving, and stop agendas from repeating events of nested calendars.
+time: 2026-12-18T01:18:15.18193242+01:00

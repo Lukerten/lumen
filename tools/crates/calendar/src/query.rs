@@ -3,15 +3,18 @@ use std::{collections::BTreeSet, io, path::Path};
 use crate::{
     Calendar, CalendarDetailsResult, CalendarEventDetails, CalendarEventOccurrence,
     CalendarQueryResult, DateRange, details::calendar_event_details as read_calendar_event_details,
-    discover_calendars, events::events_in_calendar,
+    events::events_in_calendar, load_calendars,
 };
 
+/// Events of the requested calendars, or of every visible calendar when none
+/// are requested. Hidden calendars are included only when requested by ID.
 pub fn events_in_calendars(
     root: &Path,
+    config: &Path,
     range: DateRange,
     calendar_ids: &[String],
 ) -> Result<CalendarQueryResult, io::Error> {
-    let discovery = discover_calendars(root)?;
+    let discovery = load_calendars(root, config)?;
     let selected = select_calendars(&discovery.calendars, calendar_ids)?;
     let mut result = CalendarQueryResult {
         warnings: discovery.warnings,
@@ -41,10 +44,11 @@ pub fn events_in_calendars(
 
 pub fn calendar_event_details(
     root: &Path,
+    config: &Path,
     calendar_id: &str,
     uid: &str,
 ) -> Result<CalendarDetailsResult, io::Error> {
-    let discovery = discover_calendars(root)?;
+    let discovery = load_calendars(root, config)?;
     let calendar = discovery
         .calendars
         .iter()
@@ -68,7 +72,10 @@ fn select_calendars<'a>(
     calendar_ids: &[String],
 ) -> Result<Vec<&'a Calendar>, io::Error> {
     if calendar_ids.is_empty() {
-        return Ok(calendars.iter().collect());
+        return Ok(calendars
+            .iter()
+            .filter(|calendar| calendar.visible)
+            .collect());
     }
     let requested = calendar_ids
         .iter()

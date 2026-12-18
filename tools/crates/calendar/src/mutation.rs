@@ -139,42 +139,43 @@ pub fn edit_event(
     let recurring = is_recurring_master(component_at(&calendar, master_index)?);
     let selected_scope = select_scope(recurring, recurrence_id, scope)?;
 
-    let selected_index = match selected_scope {
+    let (selected_index, required_timezone) = match selected_scope {
         SelectedScope::All => {
-            apply_patch(component_at_mut(&mut calendar, master_index)?, patch)?;
-            master_index
+            let timezone = apply_patch(component_at_mut(&mut calendar, master_index)?, patch)?;
+            (master_index, timezone)
         }
         SelectedScope::Instance(recurrence_id) | SelectedScope::Upcoming(recurrence_id) => {
             let upcoming = matches!(selected_scope, SelectedScope::Upcoming(_));
             let exception_index = find_exception(&calendar, uid, recurrence_id);
-            let index = if let Some(index) = exception_index {
+            if let Some(index) = exception_index {
                 if !upcoming && has_range(component_at(&calendar, index)?) {
                     return Err(MutationError::Invalid(
                         "cannot narrow an existing THISANDFUTURE exception to one instance".into(),
                     ));
                 }
-                index
+                if upcoming {
+                    set_recurrence_range(component_at_mut(&mut calendar, index)?, true)?;
+                }
+                let timezone = apply_patch(component_at_mut(&mut calendar, index)?, patch)?;
+                (index, timezone)
             } else {
                 let mut exception = clone_exception(
                     component_at(&calendar, master_index)?,
                     recurrence_id,
                     upcoming,
                 )?;
-                apply_patch(&mut exception, patch)?;
+                let timezone = apply_patch(&mut exception, patch)?;
                 calendar
                     .items
                     .push(IcalItem::Component(Box::new(exception)));
-                calendar.items.len() - 1
-            };
-            if exception_index.is_some() {
-                if upcoming {
-                    set_recurrence_range(component_at_mut(&mut calendar, index)?, true)?;
-                }
-                apply_patch(component_at_mut(&mut calendar, index)?, patch)?;
+                (calendar.items.len() - 1, timezone)
             }
-            index
         }
     };
+    if let Some((timezone_id, anchor)) = required_timezone {
+        ensure_timezone(&mut calendar, &timezone_id, anchor)?;
+    }
+    validate_calendar(&calendar, &path)?;
 
     let event_result = mutation_event(component_at(&calendar, selected_index)?);
     save(&path, Some(&original), &calendar.to_bytes())?;
@@ -224,6 +225,7 @@ pub fn delete_event(
             });
         }
         SelectedScope::Instance(recurrence_id) => {
+            let mut master_index = master_index;
             if let Some(index) = find_exception(&calendar, uid, recurrence_id) {
                 if has_range(component_at(&calendar, index)?) {
                     return Err(MutationError::Invalid(
@@ -231,30 +233,22 @@ pub fn delete_event(
                     ));
                 }
                 calendar.items.remove(index);
-                let master_index = locate_master(&calendar, uid)?;
-                add_exdate(
-                    component_at_mut(&mut calendar, master_index)?,
-                    recurrence_id,
-                )?;
-            } else {
-                add_exdate(
-                    component_at_mut(&mut calendar, master_index)?,
-                    recurrence_id,
-                )?;
+                master_index = locate_master(&calendar, uid)?;
             }
+            add_exdate(
+                component_at_mut(&mut calendar, master_index)?,
+                recurrence_id,
+            )?;
         }
         SelectedScope::Upcoming(recurrence_id) => {
-            let mut exception = if let Some(index) = find_exception(&calendar, uid, recurrence_id) {
+            if let Some(index) = find_exception(&calendar, uid, recurrence_id) {
                 let exception = component_at_mut(&mut calendar, index)?;
                 set_recurrence_range(exception, true)?;
-                exception.clone()
+                set_or_insert_property(exception, "STATUS", "CANCELLED")?;
             } else {
-                clone_exception(component_at(&calendar, master_index)?, recurrence_id, true)?
-            };
-            set_text_property(&mut exception, "STATUS", "CANCELLED")?;
-            if let Some(index) = find_exception(&calendar, uid, recurrence_id) {
-                calendar.items[index] = IcalItem::Component(Box::new(exception));
-            } else {
+                let mut exception =
+                    clone_exception(component_at(&calendar, master_index)?, recurrence_id, true)?;
+                set_or_insert_property(&mut exception, "STATUS", "CANCELLED")?;
                 calendar
                     .items
                     .push(IcalItem::Component(Box::new(exception)));
@@ -272,6 +266,7 @@ pub fn delete_event(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn move_event(
     root: &Path,
     calendar_id: &str,
@@ -331,6 +326,7 @@ pub fn move_event(
         let source = calendar.into_static();
         return move_series_to_calendar(root, target_id, uid, path, original, source);
     }
+    validate_calendar(&calendar, &path)?;
     let event_result = mutation_event(component_at(&calendar, index)?);
     save(&path, Some(&original), &calendar.to_bytes())?;
     Ok(MutationResult {

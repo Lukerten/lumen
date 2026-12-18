@@ -195,3 +195,69 @@ fn recurring_edits_require_a_scope_and_apply_upcoming_changes() {
     assert!(contents.contains("DTEND;VALUE=DATE:20260304"));
     assert!(contents.contains("SUMMARY:Changed"));
 }
+
+#[test]
+fn editing_an_all_day_event_to_timed_adds_the_matching_timezone() {
+    let fixture = Fixture::new();
+    add_event(fixture.root(), "work", &draft("edit-timed@example.test")).unwrap();
+
+    edit_event(
+        fixture.root(),
+        "work",
+        "edit-timed@example.test",
+        None,
+        None,
+        &EventPatch {
+            summary: Some("Timed review".into()),
+            start: Some("2026-03-20T09:00".into()),
+            end: Some("2026-03-20T10:00".into()),
+            ..EventPatch::default()
+        },
+    )
+    .unwrap();
+    let contents = fs::read_to_string(fixture.calendar_file()).unwrap();
+
+    let timezone_id = contents
+        .lines()
+        .find_map(|line| line.strip_prefix("DTSTART;TZID="))
+        .and_then(|rest| rest.split(':').next())
+        .expect("edited event should start in a named timezone");
+    assert!(contents.contains("BEGIN:VTIMEZONE"));
+    assert!(contents.contains(&format!("TZID:{timezone_id}")));
+    assert!(contents.contains("SUMMARY:Timed review"));
+}
+
+#[test]
+fn edits_producing_invalid_icalendar_are_rejected_without_saving() {
+    let fixture = Fixture::new();
+    let original = concat!(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//Calendar//EN\r\n",
+        "BEGIN:VEVENT\r\nUID:until@example.test\r\nDTSTAMP:20260301T000000Z\r\n",
+        "DTSTART;VALUE=DATE:20260310\r\nDTEND;VALUE=DATE:20260311\r\n",
+        "RRULE:FREQ=DAILY;UNTIL=20260315\r\nSUMMARY:Before\r\n",
+        "END:VEVENT\r\nEND:VCALENDAR\r\n"
+    );
+    fs::write(fixture.calendar_file(), original).unwrap();
+
+    let error = edit_event(
+        fixture.root(),
+        "work",
+        "until@example.test",
+        None,
+        Some(RecurrenceScope::All),
+        &EventPatch {
+            start: Some("2026-03-20T09:00".into()),
+            end: Some("2026-03-20T10:00".into()),
+            ..EventPatch::default()
+        },
+    )
+    .unwrap_err();
+
+    assert!(
+        matches!(error, MutationError::Invalid(message) if message.contains("not valid iCalendar"))
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.calendar_file()).unwrap(),
+        original
+    );
+}

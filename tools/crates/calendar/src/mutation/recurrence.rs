@@ -119,7 +119,7 @@ pub(super) fn clone_exception(
         let shifted_end = shift_date_prefix(&end, day_delta)?;
         set_property_value(&mut event, "DTEND", &shifted_end)?;
     }
-    start_line_for_recurrence(&mut event, start_line, recurrence_id, upcoming)?;
+    start_line_for_recurrence(&mut event, start_line, recurrence_id, upcoming);
     Ok(event)
 }
 
@@ -128,7 +128,7 @@ pub(super) fn start_line_for_recurrence<'a>(
     mut start_line: ical::tree::line::IcalLine<'a>,
     recurrence_id: &str,
     upcoming: bool,
-) -> Result<(), MutationError> {
+) {
     start_line.name.set("RECURRENCE-ID");
     start_line.value.set(&[recurrence_id]);
     start_line
@@ -142,7 +142,6 @@ pub(super) fn start_line_for_recurrence<'a>(
             ));
     }
     event.push_line(start_line);
-    Ok(())
 }
 
 pub(super) fn set_recurrence_range(
