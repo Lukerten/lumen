@@ -5,7 +5,8 @@ import ".."
 Row {
     id: root
 
-    required property var palette
+    required property color accentColor
+    required property color mutedColor
     required property string date
     signal newEventRequested(string date)
     signal openCalendarRequested(string date)
@@ -20,7 +21,7 @@ Row {
         anchors.verticalCenter: parent.verticalCenter
         horizontalPadding: root.em * 1.8
         radius: Config.barRounding * 0.65
-        color: root.palette.menuAccentColor
+        color: root.accentColor
         label: "+  New event"
         labelColor: Theme.palette.base00
         labelSize: root.labelSize
@@ -38,7 +39,7 @@ Row {
         anchors.verticalCenter: parent.verticalCenter
         radius: Config.barRounding * 0.55
         label: "Open calendar  →"
-        labelColor: root.palette.menuAltColor
+        labelColor: root.mutedColor
         labelSize: root.labelSize
         onClicked: root.openCalendarRequested(root.date)
     }

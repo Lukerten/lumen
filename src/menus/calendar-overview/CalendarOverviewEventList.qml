@@ -11,10 +11,12 @@ Item {
     required property int currentEventIndex
     required property int nextEventIndex
     required property var eventColorFunction
-    required property var durationLabelFunction
     required property bool loading
     required property string status
-    required property var palette
+    required property color textColor
+    required property color mutedColor
+    required property color accentColor
+    required property color surfaceColor
     readonly property real em: Config.fontSizeMedium
 
     ListView {
@@ -33,12 +35,12 @@ Item {
             firstEvent: index === 0
             lastEvent: index === root.events.length - 1
             eventColor: root.eventColorFunction(modelData)
-            metadata: (modelData.calendar_name || modelData.calendar_id) + " · " + (index === root.currentEventIndex ? "until " + modelData.local_end.slice(11, 16) : root.durationLabelFunction(modelData)) + (index === root.currentEventIndex ? "  ·  NOW" : "")
+            metadata: (modelData.calendar_name || modelData.calendar_id) + " · " + (index === root.currentEventIndex ? "until " + modelData.local_end.slice(11, 16) : modelData.duration_label) + (index === root.currentEventIndex ? "  ·  NOW" : "")
             timeLabel: modelData.local_start.slice(0, 10) < root.todayKey ? "Continues" : modelData.all_day ? "All day" : modelData.local_start.slice(11, 16)
             highlighted: index === root.currentEventIndex || index === root.nextEventIndex
-            highlightColor: index === root.currentEventIndex ? Qt.alpha(root.eventColorFunction(modelData), 0.11) : Qt.alpha(root.palette.menuAccentColor, 0.07)
-            textColor: root.palette.menuTextColor
-            mutedColor: root.palette.menuAltColor
+            highlightColor: index === root.currentEventIndex ? Qt.alpha(root.eventColorFunction(modelData), 0.11) : Qt.alpha(root.accentColor, 0.07)
+            textColor: root.textColor
+            mutedColor: root.mutedColor
         }
     }
 
@@ -46,7 +48,7 @@ Item {
         anchors.fill: parent
         z: 2
         flickable: eventList
-        fadeColor: root.palette.menuSurfaceColor
+        fadeColor: root.surfaceColor
         fadeHeight: root.em * 1.2
     }
 
@@ -54,7 +56,7 @@ Item {
         anchors.fill: parent
         visible: !root.loading && root.events.length === 0
         text: root.status || "No events today"
-        color: root.status ? Theme.palette.base08 : root.palette.menuAltColor
+        color: root.status ? Theme.palette.base08 : root.mutedColor
         font.family: Config.fontFamily
         font.pixelSize: Config.fontSizeMedium
         horizontalAlignment: Text.AlignHCenter

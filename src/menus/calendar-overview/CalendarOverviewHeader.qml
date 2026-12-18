@@ -4,9 +4,13 @@ import "../../core"
 Item {
     id: root
 
-    required property var palette
     required property date now
-    required property string nextStart
+    required property string countdownText
+    required property color textColor
+    required property color mutedColor
+    required property color hoverSurfaceColor
+    signal closeRequested
+
     readonly property real em: Config.fontSizeMedium
     implicitHeight: root.em * 2
 
@@ -14,7 +18,7 @@ Item {
         id: title
         anchors.verticalCenter: parent.verticalCenter
         text: "Today"
-        color: root.palette.menuTextColor
+        color: root.textColor
         font.family: Config.fontFamily
         font.pixelSize: Config.fontSizeLarge
         font.weight: Font.DemiBold
@@ -27,7 +31,7 @@ Item {
         anchors.right: countdown.left
         anchors.rightMargin: root.em * 0.5
         text: Qt.formatDate(root.now, "ddd, d MMM")
-        color: root.palette.menuAltColor
+        color: root.mutedColor
         font.family: Config.fontFamily
         font.pixelSize: root.em * 0.8
         elide: Text.ElideRight
@@ -38,17 +42,8 @@ Item {
         anchors.right: closeButton.left
         anchors.rightMargin: root.em * 0.6
         anchors.baseline: title.baseline
-        text: {
-            if (!root.nextStart)
-                return "";
-            const minutes = Math.ceil((new Date(root.nextStart) - root.now) / 60000);
-            const hours = Math.floor(minutes / 60);
-            const rest = minutes % 60;
-            if (!hours)
-                return "Next in " + rest + "m";
-            return "Next in " + hours + "h" + (rest ? " " + rest + "m" : "");
-        }
-        color: root.palette.menuAltColor
+        text: root.countdownText
+        color: root.mutedColor
         font.family: Config.fontFamily
         font.pixelSize: root.em * 0.8
     }
@@ -60,12 +55,12 @@ Item {
         width: root.em * 2
         height: width
         radius: Config.barRounding * 0.5
-        color: closeMouse.containsMouse ? root.palette.menuAltSurfaceColor : "transparent"
+        color: closeMouse.containsMouse ? root.hoverSurfaceColor : "transparent"
 
         Text {
             anchors.centerIn: parent
             text: "×"
-            color: root.palette.menuAltColor
+            color: root.mutedColor
             font.family: Config.fontFamily
             font.pixelSize: Config.fontSizeLarge
         }
@@ -75,7 +70,7 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: root.palette.close()
+            onClicked: root.closeRequested()
         }
     }
 }

@@ -22,11 +22,16 @@ Menu {
         precision: SystemClock.Minutes
     }
 
+    CalendarOverviewData {
+        id: data
+        opened: root.opened
+    }
+
     readonly property date now: clock.date
     readonly property string todayKey: Qt.formatDate(root.now, "yyyy-MM-dd")
     onTodayKeyChanged: if (root.opened)
         Qt.callLater(data.refresh)
-    readonly property var todayEvents: data.eventsOnDate(root.todayKey)
+    readonly property var todayEvents: data.events
     readonly property int nextEventIndex: {
         const now = Qt.formatDateTime(root.now, "yyyy-MM-ddTHH:mm:ss");
         for (let i = 0; i < root.todayEvents.length; i++)
@@ -43,38 +48,32 @@ Menu {
         }
         return -1;
     }
+    readonly property string nextCountdown: {
+        if (data.loading || data.status || root.nextEventIndex < 0)
+            return "";
+        const nextStart = root.todayEvents[root.nextEventIndex].local_start;
+        const minutes = Math.ceil((new Date(nextStart) - root.now) / 60000);
+        return "Next in " + root.formatDuration(minutes);
+    }
     readonly property real listHeight: Math.min(Math.max(root.em * 2.8, root.todayEvents.length * root.rowHeight), root.availableHeight - root.em * 12)
     readonly property real preferredContentHeight: content.implicitHeight
 
     function eventColor(event) {
-        const index = data.calendars.findIndex(calendar => calendar.id === event.calendar_id);
-        const calendar = index >= 0 ? data.calendars[index] : null;
-        const fallback = ["base08", "base09", "base0A", "base0B", "base0C", "base0D", "base0E", "base0F"];
-        const color = calendar?.color || fallback[Math.max(0, index) % fallback.length];
-        return Theme.palette[color] ?? root.menuAccentColor;
+        return Theme.palette[event.color_slot] ?? root.menuAccentColor;
     }
 
-    function durationLabel(event) {
-        if (event.all_day)
-            return "All day";
-        const minutes = Math.max(0, Math.round((new Date(event.local_end) - new Date(event.local_start)) / 60000));
-        if (minutes >= 60 && minutes % 60 === 0)
-            return (minutes / 60) + (minutes === 60 ? " hour" : " hours");
-        return minutes + " minutes";
+    // The countdown ticks every minute, so it is formatted here; the wording matches the crate's `format_minutes`.
+    function formatDuration(minutes) {
+        const days = Math.floor(minutes / 1440);
+        const hours = Math.floor(minutes % 1440 / 60);
+        const rest = minutes % 60;
+        return [days && days + " d", hours && hours + " h", rest && rest + " min"].filter(Boolean).join(" ") || "0 min";
     }
 
     Item {
         anchors.fill: parent
         implicitWidth: root.preferredContentWidth
         implicitHeight: root.preferredContentHeight
-
-        CalendarOverviewData {
-            id: data
-            width: 0
-            height: 0
-            visible: false
-            opened: root.opened
-        }
 
         Column {
             id: content
@@ -83,9 +82,12 @@ Menu {
 
             CalendarOverviewHeader {
                 width: parent.width
-                palette: root
                 now: root.now
-                nextStart: !data.loading && !data.status && root.nextEventIndex >= 0 ? root.todayEvents[root.nextEventIndex].local_start : ""
+                countdownText: root.nextCountdown
+                textColor: root.menuTextColor
+                mutedColor: root.menuAltColor
+                hoverSurfaceColor: root.menuAltSurfaceColor
+                onCloseRequested: root.close()
             }
 
             CalendarOverviewEventList {
@@ -97,15 +99,18 @@ Menu {
                 currentEventIndex: root.currentEventIndex
                 nextEventIndex: root.nextEventIndex
                 eventColorFunction: root.eventColor
-                durationLabelFunction: root.durationLabel
                 loading: data.loading
                 status: data.status
-                palette: root
+                textColor: root.menuTextColor
+                mutedColor: root.menuAltColor
+                accentColor: root.menuAccentColor
+                surfaceColor: root.menuSurfaceColor
             }
 
             CalendarOverviewFooter {
                 width: parent.width
-                palette: root
+                accentColor: root.menuAccentColor
+                mutedColor: root.menuAltColor
                 date: root.todayKey
                 onNewEventRequested: date => root.newEventRequested(date)
                 onOpenCalendarRequested: date => root.openCalendarRequested(date)
