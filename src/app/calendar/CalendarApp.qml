@@ -12,25 +12,25 @@ QtObject {
         return date === "" || /^\d{4}-\d{2}-\d{2}$/.test(date);
     }
 
-    function open(date: string): bool {
+    function open(date: string): string {
         return launch(date, []);
     }
 
-    function newEvent(date: string): bool {
+    function newEvent(date: string): string {
         return launch(date, ["--new"]);
     }
 
-    function launch(date: string, extraArgs: var): bool {
+    function launch(date: string, extraArgs: var): string {
         if (!available) {
             console.warn("CalendarApp: calendar service disabled, not launching", command);
-            return false;
+            return "calendar service disabled";
         }
         if (!isValidDate(date)) {
             console.warn("CalendarApp: invalid date", date);
-            return false;
+            return "invalid date, expected yyyy-MM-dd or empty";
         }
         const dateArgs = date === "" ? [] : ["--date", date];
         Quickshell.execDetached([command, ...dateArgs, ...extraArgs]);
-        return true;
+        return "launched";
     }
 }
