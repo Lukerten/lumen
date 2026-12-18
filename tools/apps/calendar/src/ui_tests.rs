@@ -336,3 +336,19 @@ fn keyboard_reorder_keeps_the_focus_on_the_moved_calendar() {
         "calendars model was replaced"
     );
 }
+
+#[test]
+fn editor_date_fields_align_with_the_all_day_checkbox() {
+    let app = launch_month_view();
+    click(&app, "+  New event");
+    let left_edge = |label: &str| {
+        ElementHandle::find_by_accessible_label(&app, label)
+            .next()
+            .unwrap_or_else(|| panic!("no element labelled {label:?}"))
+            .absolute_position()
+            .x
+    };
+    let checkbox = left_edge("All day");
+    assert!((left_edge("Start date") - checkbox).abs() < 0.5);
+    assert!((left_edge("End date") - checkbox).abs() < 0.5);
+}

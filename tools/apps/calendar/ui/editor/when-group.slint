@@ -11,7 +11,6 @@ import { FieldMetrics } from "../controls/field-surface.slint";
 export component WhenGroup inherits VerticalLayout {
     in property <string> today;
     in property <EditorPopover> open-list;
-    // Flags the end time while it is not after the start time.
     in property <bool> end-time-invalid;
     out property <bool> all-day;
     out property <string> start-date: start-date-field.value;
@@ -20,28 +19,22 @@ export component WhenGroup inherits VerticalLayout {
     out property <string> end-time: end-time-field.value;
     out property <bool> start-time-focused: start-time-field.has-focus;
     out property <bool> end-time-focused: end-time-field.has-focus;
-    // Bottom-left corner of each time field in window coordinates, for anchoring its list.
     out property <Point> start-list-anchor: { x: start-time-field.absolute-position.x, y: start-time-field.absolute-position.y + start-time-field.height };
     out property <Point> end-list-anchor: { x: end-time-field.absolute-position.x, y: end-time-field.absolute-position.y + end-time-field.height };
     out property <length> time-field-width: start-time-field.width;
-    // Any user change.
     callback edited();
-    // Return pressed in a field.
     callback accepted();
     callback request-list(EditorPopover);
 
-    // Start-to-end minutes the end keeps while the start moves.
     property <int> duration-minutes;
     property <length> column-gap: Theme.em * 0.4;
     property <length> time-width: root.all-day ? 0px : Theme.em * 5.4;
     property <length> row-height: FieldMetrics.height;
     property <int> total-minutes: Workspace.span-minutes(start-date-field.value, start-time-field.value, end-date-field.value, end-time-field.value);
-    // Both date fields reserve the wider caption, so their dates line up.
     property <length> caption-width: max(starts-caption.preferred-width, ends-caption.preferred-width);
 
     spacing: Theme.em * 0.5;
 
-    // Copies the opening draft into the fields.
     public function load(draft: EventDraftUi, duration-minutes: int) {
         root.all-day = draft.all-day;
         start-date-field.set-value(draft.start-date);
@@ -123,6 +116,8 @@ export component WhenGroup inherits VerticalLayout {
             font-size: Theme.em * 0.72;
         }
         start-date-field := DateField {
+            // Pin to the row's left edge: unpinned, the field sat ~46px in and ran under the time field.
+            x: 0;
             label: "Start date";
             caption: "Starts";
             caption-width: root.caption-width;
@@ -161,6 +156,8 @@ export component WhenGroup inherits VerticalLayout {
         height: root.row-height;
 
         end-date-field := DateField {
+            // Pin to the row's left edge: unpinned, the field sat ~46px in and ran under the time field.
+            x: 0;
             label: "End date";
             caption: "Ends";
             caption-width: root.caption-width;
