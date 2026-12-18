@@ -1,10 +1,12 @@
 //! Read-only synthetic backend for benchmarking the renderer independent of real data.
 
+use jiff::Span;
+
 use crate::{
     actions::{ActionError, CalendarAction},
     backend::{CalendarBackend, Loaded},
-    model::{CalendarEntry, EventDetails, Occurrence},
-    period::{Period, add_days},
+    model::{CalendarEntry, EventDetails, Occurrence, When},
+    period::{Period, offset_days},
 };
 
 const SLOTS: [&str; 7] = [
@@ -30,7 +32,7 @@ impl CalendarBackend for BenchBackend {
                 id: format!("bench-{slot}"),
                 name: format!("Bench {slot}"),
                 visible: true,
-                color_slot: Some((*slot).to_owned()),
+                color_slot: (*slot).to_owned(),
             })
             .collect();
         Ok(Loaded {
@@ -64,19 +66,24 @@ impl CalendarBackend for BenchBackend {
 }
 
 fn synthetic(period: Period, days: usize, index: usize) -> Occurrence {
-    let date = add_days(period.first, (index % days) as i64);
+    let midnight = offset_days(period.first, (index % days) as i64).at(0, 0, 0, 0);
     let start_minute = (index * 37) % QUARTER_HOURS_PER_DAY * 15;
     let length = 30 + (index % 4) * 15;
-    let at = |minute: usize| format!("{date}T{:02}:{:02}:00", minute / 60, minute % 60);
+    let at = |minute: usize| {
+        midnight
+            .checked_add(Span::new().minutes(minute as i64))
+            .unwrap_or(midnight)
+    };
     Occurrence {
         calendar_id: format!("bench-{}", SLOTS[index % SLOTS.len()]),
         calendar_name: "Bench".into(),
         uid: format!("bench-{index}"),
         title: format!("Event {index}"),
-        all_day: false,
         recurring: false,
         recurrence_id: None,
-        local_start: at(start_minute),
-        local_end: at(start_minute + length),
+        when: When::Timed {
+            start: at(start_minute),
+            end: at(start_minute + length),
+        },
     }
 }

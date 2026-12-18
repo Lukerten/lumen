@@ -2,12 +2,15 @@
 //! The editor shows these messages live and saving enforces the same rules.
 
 use calendar::RecurrenceScope;
-use jiff::civil::Date;
+use jiff::civil::{Date, Time};
 
 use crate::{
     actions::EventValues,
-    editor_dates::{editor_range, minutes_between, parse_date, parse_time},
-    model::{EventDetails, Occurrence},
+    editor_dates::{
+        MINUTES_PER_DAY, days_between, editor_range, minutes_between, minutes_of, parse_date,
+        parse_time, shift_date, time_of_minutes,
+    },
+    model::{EventDetails, Occurrence, When},
     period::add_days,
 };
 
@@ -57,18 +60,15 @@ pub fn blank_draft(date: Date, calendar_id: &str) -> InitialDraft {
 
 /// An existing event; all-day ends become inclusive and keep the default times for a later switch.
 pub fn event_draft(event: &Occurrence, details: Option<&EventDetails>) -> InitialDraft {
-    let range = editor_range(&event.local_start, &event.local_end, event.all_day);
+    let range = editor_range(event.when);
+    let all_day = event.all_day();
     let time_or = |time: String, fallback: &str| {
-        if event.all_day {
-            fallback.to_owned()
-        } else {
-            time
-        }
+        if all_day { fallback.to_owned() } else { time }
     };
     let draft = EventDraft {
         calendar_id: event.calendar_id.clone(),
         title: event.title.clone(),
-        all_day: event.all_day,
+        all_day,
         start_date: range.start_date,
         start_time: time_or(range.start_time, DEFAULT_START_TIME),
         end_date: range.end_date,
@@ -95,6 +95,44 @@ fn timed_duration(draft: &EventDraft) -> Option<i32> {
         &draft.end_time,
     );
     (minutes > 0).then_some(minutes)
+}
+
+/// The end the editor sets when a timed start moves; `date` is "" for a non-date start.
+#[derive(Debug, Default, PartialEq)]
+pub struct EndFields {
+    pub date: String,
+    pub time: String,
+}
+
+/// Minutes the editor's range spans; 0 while any of its four fields is incomplete.
+pub fn span_minutes(start_date: &str, start_time: &str, end_date: &str, end_time: &str) -> i32 {
+    if [start_date, start_time, end_date, end_time]
+        .iter()
+        .any(|field| field.is_empty())
+    {
+        return 0;
+    }
+    minutes_between(start_date, start_time, end_date, end_time)
+}
+
+/// The end a timed event keeps `duration_minutes` after its start, carrying into later days.
+pub fn end_after_duration(start_date: &str, start_time: &str, duration_minutes: i32) -> EndFields {
+    let end = minutes_of(start_time) + duration_minutes;
+    let days = end.div_euclid(MINUTES_PER_DAY);
+    EndFields {
+        date: shift_date(start_date, days),
+        time: time_of_minutes(end - days * MINUTES_PER_DAY),
+    }
+}
+
+/// The end date an all-day or untimed range keeps after its start: the end moves onto the start
+/// day when it is blank or before it, and is otherwise unchanged.
+pub fn keep_end_date(start_date: &str, end_date: &str) -> String {
+    if end_date.is_empty() || days_between(start_date, end_date) < 0 {
+        start_date.to_owned()
+    } else {
+        end_date.to_owned()
+    }
 }
 
 /// What the draft is checked against besides its own fields.
@@ -203,7 +241,7 @@ fn timed_range(draft: &EventDraft, start_date: Date) -> Result<(String, String),
     if end_date < start_date {
         return Err(DraftError::EndDateBeforeStart);
     }
-    if end_date == start_date && end_time <= start_time {
+    if ends_before_it_starts(start_date, end_date, start_time, end_time) {
         return Err(DraftError::EndTimeNotAfterStart);
     }
     let moment = |date: Date, time: jiff::civil::Time| date.to_datetime(time).to_string();
@@ -216,23 +254,52 @@ pub fn end_time_not_after_start(draft: &EventDraft) -> bool {
     if draft.all_day {
         return false;
     }
-    let (Some(start_time), Some(end_time), Some(start_date)) = (
+    match (
+        parse_date(&draft.start_date),
+        parse_date(&draft.end_date),
         parse_time(&draft.start_time),
         parse_time(&draft.end_time),
-        parse_date(&draft.start_date),
-    ) else {
-        return false;
-    };
-    parse_date(&draft.end_date) == Some(start_date) && end_time <= start_time
+    ) {
+        (Some(start_date), Some(end_date), Some(start_time), Some(end_time)) => {
+            ends_before_it_starts(start_date, end_date, start_time, end_time)
+        }
+        _ => false,
+    }
 }
 
-/// An empty end date means a single day; the stored end is the day after the last.
+/// A timed range that ends on its start day at or before the start time.
+fn ends_before_it_starts(
+    start_date: Date,
+    end_date: Date,
+    start_time: Time,
+    end_time: Time,
+) -> bool {
+    end_date == start_date && end_time <= start_time
+}
+
+/// An empty end date means a single day.
 fn all_day_range(draft: &EventDraft, start_date: Date) -> Result<(String, String), DraftError> {
     let last_day = parse_date(&draft.end_date).unwrap_or(start_date);
-    if last_day < start_date {
+    stored_all_day(start_date, last_day)
+}
+
+/// The stored form of an all-day range. Storage ends all-day events exclusively, so the stored
+/// end is the day after `last`; this is the only place the app makes that conversion on the
+/// way out.
+fn stored_all_day(first: Date, last: Date) -> Result<(String, String), DraftError> {
+    if last < first {
         return Err(DraftError::EndDateBeforeStart);
     }
-    Ok((start_date.to_string(), add_days(last_day, 1).to_string()))
+    let exclusive_end = add_days(last, 1).ok_or(DraftError::InvalidEndDate)?;
+    Ok((first.to_string(), exclusive_end.to_string()))
+}
+
+/// The start and end text the calendar crate stores for an occurrence.
+pub fn stored_range(when: When) -> Result<(String, String), DraftError> {
+    match when {
+        When::AllDay { first, last } => stored_all_day(first, last),
+        When::Timed { start, end } => Ok((start.to_string(), end.to_string())),
+    }
 }
 
 /// `series_calendar` is the calendar of the recurring event being changed, `None` for single events.
@@ -477,11 +544,9 @@ mod tests {
             calendar_name: "Work".into(),
             uid: "id".into(),
             title: "Trip".into(),
-            all_day,
             recurring: false,
             recurrence_id: None,
-            local_start: start.into(),
-            local_end: end.into(),
+            when: crate::disk::parse_when(all_day, start, end).expect("valid test occurrence"),
         }
     }
 
@@ -572,5 +637,40 @@ mod tests {
             ..timed()
         };
         assert!(!end_time_not_after_start(&all_day));
+    }
+
+    #[test]
+    fn end_follows_the_start_by_the_kept_duration() {
+        assert_eq!(
+            end_after_duration("2026-12-17", "09:00", 90),
+            EndFields {
+                date: "2026-12-17".into(),
+                time: "10:30".into(),
+            }
+        );
+        assert_eq!(
+            end_after_duration("2026-12-17", "23:30", 90),
+            EndFields {
+                date: "2026-12-18".into(),
+                time: "01:00".into(),
+            }
+        );
+        assert_eq!(end_after_duration("garbage", "09:00", 60).date, "");
+    }
+
+    #[test]
+    fn span_is_zero_while_any_field_is_blank() {
+        assert_eq!(
+            span_minutes("2026-12-17", "22:00", "2026-12-18", "01:30"),
+            210
+        );
+        assert_eq!(span_minutes("2026-12-17", "22:00", "", "01:30"), 0);
+    }
+
+    #[test]
+    fn end_date_moves_onto_the_start_day_only_when_blank_or_earlier() {
+        assert_eq!(keep_end_date("2026-12-17", ""), "2026-12-17");
+        assert_eq!(keep_end_date("2026-12-17", "2026-12-15"), "2026-12-17");
+        assert_eq!(keep_end_date("2026-12-17", "2026-12-20"), "2026-12-20");
     }
 }

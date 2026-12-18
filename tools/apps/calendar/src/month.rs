@@ -9,11 +9,11 @@ use crate::{
     EventUi, SpanItemUi,
     lanes::{Interval, assign_lanes},
     model::Occurrence,
+    period::DAYS_PER_WEEK,
 };
 
 /// Event rows per day cell.
 pub const VISIBLE_LANES: usize = 2;
-const DAYS_PER_WEEK: i32 = 7;
 
 pub struct MonthLayout {
     pub items: Vec<SpanItemUi>,
@@ -66,13 +66,13 @@ fn day_spans(first_day: Date, occurrences: &[Occurrence], day_count: i32) -> Vec
     occurrences
         .iter()
         .enumerate()
-        .filter_map(|(occurrence, item)| {
-            let (first, last) = item.touched_days()?;
-            Some(DaySpan {
+        .map(|(occurrence, item)| {
+            let (first, last) = item.touched_days();
+            DaySpan {
                 occurrence,
                 first: offset(first),
                 last: offset(last),
-            })
+            }
         })
         .filter(|span| span.last >= 0 && span.first < day_count)
         .collect()
@@ -206,11 +206,9 @@ mod tests {
             calendar_name: "C".into(),
             uid: title.into(),
             title: title.into(),
-            all_day,
             recurring: false,
             recurrence_id: None,
-            local_start: start.into(),
-            local_end: end.into(),
+            when: crate::disk::parse_when(all_day, start, end).expect("valid test occurrence"),
         }
     }
 

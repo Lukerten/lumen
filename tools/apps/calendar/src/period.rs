@@ -4,8 +4,9 @@ use jiff::{Span, civil::Date};
 
 use crate::ViewMode;
 
+pub const DAYS_PER_WEEK: i32 = 7;
 const MONTH_GRID_DAYS: i64 = 42;
-const WEEK_DAYS: i64 = 7;
+const WEEK_DAYS: i64 = DAYS_PER_WEEK as i64;
 
 /// First and last day (inclusive) shown by a view.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -23,7 +24,7 @@ impl Period {
 }
 
 pub fn monday_of(date: Date) -> Date {
-    add_days(date, -i64::from(date.weekday().to_monday_zero_offset()))
+    offset_days(date, -i64::from(date.weekday().to_monday_zero_offset()))
 }
 
 pub fn visible_period(selected: Date, view: ViewMode) -> Period {
@@ -33,7 +34,7 @@ pub fn visible_period(selected: Date, view: ViewMode) -> Period {
     };
     Period {
         first,
-        last: add_days(first, length - 1),
+        last: offset_days(first, length - 1),
     }
 }
 
@@ -41,7 +42,7 @@ pub fn visible_period(selected: Date, view: ViewMode) -> Period {
 /// months land on the first of the target month.
 pub fn shift_selection(selected: Date, view: ViewMode, delta: i32) -> Date {
     match view {
-        ViewMode::Week => add_days(selected, i64::from(delta) * WEEK_DAYS),
+        ViewMode::Week => offset_days(selected, i64::from(delta) * WEEK_DAYS),
         ViewMode::Month => selected
             .first_of_month()
             .checked_add(Span::new().months(delta))
@@ -58,8 +59,16 @@ pub fn day_label(date: Date) -> String {
     date.strftime("%a %-d %B %Y").to_string()
 }
 
-pub fn add_days(date: Date, days: i64) -> Date {
-    date.checked_add(Span::new().days(days)).unwrap_or(date)
+/// `date` moved by `days`, or `None` when the result is outside jiff's range. Use this for
+/// stored dates, where an overflow must be reported.
+pub fn add_days(date: Date, days: i64) -> Option<Date> {
+    date.checked_add(Span::new().days(days)).ok()
+}
+
+/// `date` moved by `days` for navigation, clamped to the nearest representable date. Only the
+/// view math uses this; stored dates go through `add_days`.
+pub fn offset_days(date: Date, days: i64) -> Date {
+    add_days(date, days).unwrap_or(date)
 }
 
 #[cfg(test)]

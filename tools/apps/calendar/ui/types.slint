@@ -153,6 +153,12 @@ export struct DateSegmentsUi {
     year: string,
 }
 
+// End of a timed range after its start moved; `date` is "" when the start is not a date.
+export struct EditorEndUi {
+    date: string,
+    time: string,
+}
+
 // Digits a time field shows for "HH:MM"; both empty for an invalid time.
 export struct TimeSegmentsUi {
     hour: string,

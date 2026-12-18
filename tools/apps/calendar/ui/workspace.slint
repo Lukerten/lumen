@@ -4,6 +4,7 @@
 import {
     CalendarUi, ColorSlotUi, DayCellUi, EditorAction, EventDetailsUi, EventDraftUi, EventUi, PanelMode, RecurrenceScope,
     SpanItemUi, ViewMode, WeekEventUi, DateSegmentsUi, TimeSegmentsUi, EditorInitUi, ValidationUi,
+    EditorEndUi,
 } from "types.slint";
 
 export global Workspace {
@@ -83,10 +84,12 @@ export global Workspace {
     // Date and time text for the editor's fields (src/editor_dates.rs). Dates are "YYYY-MM-DD",
     // times "HH:MM". The fields pass incomplete values while the user types, so unparsable
     // input deliberately yields "" or 0 (and `is-valid-date` false) instead of an error.
-    // Signed days from `from` to `to`.
-    pure callback days-between(string /* from */, string /* to */) -> int;
-    // `date` moved by signed `days`.
-    pure callback shift-date(string /* date */, int /* days */) -> string;
+    // Minutes the range spans; 0 while any field is blank.
+    pure callback span-minutes(string /* start date */, string /* start time */, string /* end date */, string /* end time */) -> int;
+    // The end a timed event keeps `minutes` after its start.
+    pure callback end-after-duration(string /* start date */, string /* start time */, int /* minutes */) -> EditorEndUi;
+    // The end date, moved onto the start day when blank or before it.
+    pure callback keep-end-date(string /* start date */, string /* end date */) -> string;
     pure callback is-valid-date(string /* date */) -> bool;
     pure callback date-segments(string /* date */) -> DateSegmentsUi;
     pure callback time-segments(string /* time */) -> TimeSegmentsUi;

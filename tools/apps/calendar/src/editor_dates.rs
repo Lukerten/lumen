@@ -5,7 +5,7 @@
 
 use jiff::civil::{Date, DateTime, Time};
 
-use crate::period::add_days;
+use crate::{model::When, period::add_days};
 
 pub const MINUTES_PER_DAY: i32 = 24 * 60;
 
@@ -100,48 +100,48 @@ pub fn time_of_minutes(minutes: i32) -> String {
     format!("{:02}:{:02}", minutes / 60, minutes % 60)
 }
 
-/// The date `days` after `text`; "" when `text` is not a date.
+/// The date `days` after `text`; "" when `text` is not a date or the result is out of range.
 pub fn shift_date(text: &str, days: i32) -> String {
-    parse_date(text).map_or_else(String::new, |date| add_days(date, days.into()).to_string())
+    parse_date(text)
+        .and_then(|date| add_days(date, days.into()))
+        .map_or_else(String::new, |date| date.to_string())
 }
 
-/// Signed minutes from the start date and time to the end date and time.
+/// Signed minutes from the start moment to the end moment; 0 unless both are complete.
 pub fn minutes_between(start_date: &str, start_time: &str, end_date: &str, end_time: &str) -> i32 {
-    days_between(start_date, end_date) * MINUTES_PER_DAY + minutes_of(end_time)
-        - minutes_of(start_time)
-}
-
-/// Splits a stored range ("YYYY-MM-DD[THH:MM:SS]", all-day end exclusive) into editor fields.
-pub fn editor_range(start: &str, end: &str, all_day: bool) -> EditorRange {
-    let (Some(start), end) = (parse_moment(start), parse_moment(end)) else {
-        return EditorRange::default();
-    };
-    let start_date = start.date();
-    let end_date = match (all_day, end) {
-        (true, Some(end)) => add_days(end.date(), -1).max(start_date),
-        (false, Some(end)) => end.date(),
-        (_, None) => start_date,
-    };
-    let time = |moment: Option<DateTime>| match (all_day, moment) {
-        (false, Some(moment)) => moment.strftime("%H:%M").to_string(),
-        _ => String::new(),
-    };
-    EditorRange {
-        start_date: start_date.to_string(),
-        start_time: time(Some(start)),
-        end_date: end_date.to_string(),
-        end_time: time(end),
+    match (moment(start_date, start_time), moment(end_date, end_time)) {
+        (Some(start), Some(end)) => calendar::minutes_between(start, end) as i32,
+        _ => 0,
     }
 }
 
-fn parse_moment(text: &str) -> Option<DateTime> {
-    text.parse::<DateTime>()
-        .ok()
-        .or_else(|| parse_date(text).map(|date| date.to_datetime(Time::midnight())))
+fn moment(date: &str, time: &str) -> Option<DateTime> {
+    let time = parse_time(time)?;
+    Some(parse_date(date)?.at(time.hour(), time.minute(), 0, 0))
+}
+
+/// Editor fields for a stored occurrence: the end date is inclusive, and all-day events have
+/// no times.
+pub fn editor_range(when: When) -> EditorRange {
+    match when {
+        When::AllDay { first, last } => EditorRange {
+            start_date: first.to_string(),
+            end_date: last.to_string(),
+            ..EditorRange::default()
+        },
+        When::Timed { start, end } => EditorRange {
+            start_date: start.date().to_string(),
+            start_time: start.strftime("%H:%M").to_string(),
+            end_date: end.date().to_string(),
+            end_time: end.strftime("%H:%M").to_string(),
+        },
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use jiff::civil::date;
+
     use super::*;
 
     #[test]
@@ -212,7 +212,10 @@ mod tests {
 
     #[test]
     fn all_day_ranges_show_an_inclusive_end_date() {
-        let range = editor_range("2026-12-17", "2026-12-19", true);
+        let range = editor_range(When::AllDay {
+            first: date(2026, 12, 17),
+            last: date(2026, 12, 18),
+        });
         assert_eq!(
             (range.start_date.as_str(), range.end_date.as_str()),
             ("2026-12-17", "2026-12-18")
@@ -221,15 +224,19 @@ mod tests {
             (range.start_time.as_str(), range.end_time.as_str()),
             ("", "")
         );
-        assert_eq!(
-            editor_range("2026-12-17", "2026-12-18", true).end_date,
-            "2026-12-17"
-        );
+        let single_day = editor_range(When::AllDay {
+            first: date(2026, 12, 17),
+            last: date(2026, 12, 17),
+        });
+        assert_eq!(single_day.end_date, "2026-12-17");
     }
 
     #[test]
     fn timed_ranges_keep_their_end_day_and_times() {
-        let range = editor_range("2026-12-17T22:00:00", "2026-12-18T01:30:00", false);
+        let range = editor_range(When::Timed {
+            start: "2026-12-17T22:00:00".parse().unwrap(),
+            end: "2026-12-18T01:30:00".parse().unwrap(),
+        });
         let expected = EditorRange {
             start_date: "2026-12-17".into(),
             start_time: "22:00".into(),

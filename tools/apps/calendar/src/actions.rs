@@ -4,8 +4,8 @@
 use std::fmt;
 
 use calendar::{
-    CalendarPreferencePatch, EventDraft, EventPatch, RecurrenceScope, add_event, delete_event,
-    edit_event, move_event, reorder_calendars, update_preferences,
+    CalendarError, CalendarPreferencePatch, EventDraft, EventPatch, RecurrenceScope, add_event,
+    delete_event, edit_event, move_event, reorder_calendars, update_preferences,
 };
 
 use crate::{
@@ -31,8 +31,21 @@ impl From<DraftError> for ActionError {
     }
 }
 
-fn failed<E: fmt::Display>(context: &str) -> impl Fn(E) -> ActionError + '_ {
-    move |error| ActionError(format!("{context}: {error}"))
+fn failed(context: &str) -> impl Fn(CalendarError) -> ActionError + '_ {
+    move |error| ActionError(format!("{context}: {}", gui_error(&error)))
+}
+
+fn gui_error(error: &CalendarError) -> String {
+    match error {
+        CalendarError::EmptyTitle => "Title cannot be empty".into(),
+        CalendarError::EndBeforeStart => "End must be after start".into(),
+        CalendarError::AllDayEndBeforeStart => "End date must be on or after start date".into(),
+        CalendarError::ScopeRequired => {
+            "Choose whether to change all, upcoming, or this occurrence".into()
+        }
+        CalendarError::MissingRecurrenceId => "This occurrence has no recurrence id".into(),
+        _ => error.to_string(),
+    }
 }
 
 /// The occurrence a mutation targets.

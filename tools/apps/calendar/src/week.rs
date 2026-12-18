@@ -7,13 +7,13 @@ use jiff::civil::{Date, DateTime};
 
 use crate::{
     EventUi, SpanItemUi, WeekEventUi,
+    editor_dates::MINUTES_PER_DAY,
     lanes::{Interval, assign_lanes},
-    model::Occurrence,
+    model::{Occurrence, When},
+    period::DAYS_PER_WEEK,
 };
 
-const MINUTES_PER_DAY: i32 = 24 * 60;
 const MIN_BLOCK_MINUTES: i32 = 15;
-const DAYS_PER_WEEK: i32 = 7;
 
 /// `events[i]` must be the UI form of `occurrences[i]`. Timed events are placed on
 /// their start day and clipped at midnight; overlapping ones share the day column in lanes.
@@ -25,7 +25,7 @@ pub fn timed_events(
     let mut placed: Vec<WeekEventUi> = occurrences
         .iter()
         .zip(events)
-        .filter(|(occurrence, _)| !occurrence.all_day)
+        .filter(|(occurrence, _)| !occurrence.all_day())
         .filter_map(|(occurrence, event)| place_timed(monday, occurrence, event))
         .collect();
     placed.sort_by_key(|item| (item.day, item.start_minute, Reverse(item.end_minute)));
@@ -50,7 +50,9 @@ fn assign_day_lanes(day: &mut [WeekEventUi]) {
 }
 
 fn place_timed(monday: Date, occurrence: &Occurrence, event: &EventUi) -> Option<WeekEventUi> {
-    let (start, end) = (occurrence.start()?, occurrence.end()?);
+    let When::Timed { start, end } = occurrence.when else {
+        return None;
+    };
     let day = (start.date() - monday).get_days();
     if !(0..DAYS_PER_WEEK).contains(&day) {
         return None;
@@ -84,9 +86,9 @@ pub fn all_day_bars(
     let mut bars: Vec<(Interval, bool, bool, &EventUi)> = occurrences
         .iter()
         .zip(events)
-        .filter(|(occurrence, _)| occurrence.all_day)
+        .filter(|(occurrence, _)| occurrence.all_day())
         .filter_map(|(occurrence, event)| {
-            let (first, last) = occurrence.touched_days()?;
+            let (first, last) = occurrence.touched_days();
             let (first, last) = ((first - monday).get_days(), (last - monday).get_days());
             if last < 0 || first >= DAYS_PER_WEEK {
                 return None;
@@ -132,11 +134,9 @@ mod tests {
             calendar_name: "C".into(),
             uid: "u".into(),
             title: "T".into(),
-            all_day,
             recurring: false,
             recurrence_id: None,
-            local_start: start.into(),
-            local_end: end.into(),
+            when: crate::disk::parse_when(all_day, start, end).expect("valid test occurrence"),
         }
     }
 

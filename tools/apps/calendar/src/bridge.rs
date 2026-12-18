@@ -7,8 +7,8 @@ use calendar::RecurrenceScope;
 use slint::{ComponentHandle, Weak};
 
 use crate::{
-    AppWindow, DateSegmentsUi, DraftField as DraftFieldUi, EditorAction, EventDraftUi, EventUi,
-    TimeSegmentsUi, ValidationUi, Workspace as WorkspaceGlobal,
+    AppWindow, DateSegmentsUi, DraftField as DraftFieldUi, EditorAction, EditorEndUi, EventDraftUi,
+    EventUi, TimeSegmentsUi, ValidationUi, Workspace as WorkspaceGlobal,
     actions::{ActionError, CalendarAction, EventRef},
     changes::{Changed, Snapshot},
     draft::{self, DraftField, EventDraft},
@@ -19,7 +19,7 @@ use crate::{
     render::Renderer,
     state::WorkspaceState,
     theme::Palette,
-    workspace::{Workspace, parse_date},
+    workspace::Workspace,
 };
 
 #[derive(Clone)]
@@ -66,9 +66,9 @@ impl Bridge {
     fn connect_navigation(&self, global: &WorkspaceGlobal) {
         let bridge = self.clone();
         global.on_select_date(move |date| {
-            bridge.update(|workspace| match parse_date(&date) {
-                Ok(date) => workspace.navigate(|state| state.select_date(date)),
-                Err(error) => workspace.perform(Err(error)),
+            bridge.update(|workspace| match editor_dates::parse_date(&date) {
+                Some(date) => workspace.navigate(|state| state.select_date(date)),
+                None => workspace.perform(Err(ActionError(format!("Invalid date {date:?}")))),
             })
         });
         let bridge = self.clone();
@@ -144,19 +144,24 @@ impl Bridge {
         });
         let bridge = self.clone();
         global.on_reorder_calendars(move |from, to| {
-            bridge.update(|workspace| {
-                let action = match (usize::try_from(from), usize::try_from(to)) {
-                    (Ok(from), Ok(to)) => workspace.reorder_calendars(from, to),
-                    _ => Err(ActionError("Calendar position out of range".into())),
-                };
-                workspace.perform(action)
-            })
+            bridge.update(|workspace| workspace.perform(workspace.reorder_calendars(from, to)))
         });
     }
 
     fn connect_editor_dates(&self, global: &WorkspaceGlobal) {
-        global.on_days_between(|from, to| editor_dates::days_between(&from, &to));
-        global.on_shift_date(|date, days| editor_dates::shift_date(&date, days).into());
+        global.on_span_minutes(|start_date, start_time, end_date, end_time| {
+            draft::span_minutes(&start_date, &start_time, &end_date, &end_time)
+        });
+        global.on_end_after_duration(|start_date, start_time, minutes| {
+            let end = draft::end_after_duration(&start_date, &start_time, minutes);
+            EditorEndUi {
+                date: end.date.into(),
+                time: end.time.into(),
+            }
+        });
+        global.on_keep_end_date(|start_date, end_date| {
+            draft::keep_end_date(&start_date, &end_date).into()
+        });
         global.on_is_valid_date(|date| editor_dates::is_valid_date(&date));
         global.on_date_segments(|date| {
             let segments = editor_dates::date_segments(&date);
@@ -179,7 +184,7 @@ impl Bridge {
         });
         global.on_minutes_of(|time| editor_dates::minutes_of(&time));
         global.on_time_of_minutes(|minutes| editor_dates::time_of_minutes(minutes).into());
-        global.on_duration_label(|minutes| presenter::format_minutes(minutes.into()).into());
+        global.on_duration_label(|minutes| calendar::format_minutes(minutes.into()).into());
     }
 
     /// Applies a request forwarded by another invocation of the app.

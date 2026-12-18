@@ -2,21 +2,17 @@
 
 use std::{collections::HashMap, rc::Rc};
 
-use jiff::civil::{Date, DateTime};
+use jiff::civil::Date;
 use slint::{Color, ModelRc, SharedString, VecModel};
 
 use crate::{
     CalendarUi, ColorSlotUi, DayCellUi, EventDetailsUi, EventUi,
-    model::{CalendarEntry, EventDetails, Occurrence},
+    model::{CalendarEntry, EventDetails, Occurrence, When},
     period::Period,
     theme::Palette,
 };
 
-/// Calendars without a configured color cycle through these.
-/// They are also the colors offered in the calendar color picker.
-const ACCENT_SLOTS: [&str; 8] = [
-    "base08", "base09", "base0A", "base0B", "base0C", "base0D", "base0E", "base0F",
-];
+use calendar::{ACCENT_SLOTS, format_minutes, minutes_between};
 
 pub fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(items)))
@@ -32,8 +28,7 @@ impl<'a> CalendarColors<'a> {
     pub fn new(palette: &'a Palette, calendars: &[CalendarEntry]) -> Self {
         let slots = calendars
             .iter()
-            .enumerate()
-            .map(|(index, calendar)| (calendar.id.clone(), color_slot(calendar, index)))
+            .map(|calendar| (calendar.id.clone(), calendar.color_slot.clone()))
             .collect();
         Self { palette, slots }
     }
@@ -47,13 +42,6 @@ impl<'a> CalendarColors<'a> {
     pub fn color(&self, calendar_id: &str) -> Color {
         self.palette.slot(self.slot(calendar_id))
     }
-}
-
-fn color_slot(calendar: &CalendarEntry, index: usize) -> String {
-    calendar
-        .color_slot
-        .clone()
-        .unwrap_or_else(|| ACCENT_SLOTS[index % ACCENT_SLOTS.len()].to_owned())
 }
 
 pub fn calendars(entries: &[CalendarEntry], colors: &CalendarColors) -> Vec<CalendarUi> {
@@ -92,14 +80,10 @@ pub fn event(occurrence: &Occurrence, colors: &CalendarColors) -> EventUi {
         recurring: occurrence.recurring,
         title: occurrence.title.as_str().into(),
         color: colors.color(&occurrence.calendar_id),
-        all_day: occurrence.all_day,
-        local_start: occurrence.local_start.as_str().into(),
-        local_end: occurrence.local_end.as_str().into(),
-        date: occurrence
-            .start_date()
-            .map(|date| date.to_string())
-            .unwrap_or_default()
-            .into(),
+        all_day: occurrence.all_day(),
+        local_start: occurrence.start_key().into(),
+        local_end: occurrence.end_key().into(),
+        date: occurrence.when.first_day().to_string().into(),
         time_label: time_label(occurrence).into(),
         duration_label: duration_label(occurrence).into(),
     }
@@ -152,51 +136,18 @@ pub fn details(details: Option<&EventDetails>) -> EventDetailsUi {
 }
 
 fn time_label(occurrence: &Occurrence) -> String {
-    if occurrence.all_day {
-        return "All day".into();
+    match occurrence.when {
+        When::AllDay { .. } => "All day".into(),
+        When::Timed { start, end } => {
+            format!("{} – {}", start.strftime("%H:%M"), end.strftime("%H:%M"))
+        }
     }
-    let (Some(start), Some(end)) = (occurrence.start(), occurrence.end()) else {
-        return String::new();
-    };
-    format!("{} – {}", start.strftime("%H:%M"), end.strftime("%H:%M"))
 }
 
 fn duration_label(occurrence: &Occurrence) -> String {
-    if occurrence.all_day {
-        return "All day".into();
-    }
-    let (Some(start), Some(end)) = (occurrence.start(), occurrence.end()) else {
-        return String::new();
-    };
-    format_minutes(minutes_between(start, end))
-}
-
-fn minutes_between(start: DateTime, end: DateTime) -> i64 {
-    start
-        .until(end)
-        .and_then(|span| span.total(jiff::Unit::Minute))
-        .map_or(0, |minutes| minutes.round() as i64)
-        .max(0)
-}
-
-/// The one duration wording shared by the agenda and the editor: "45 min", "1 h 30 min", "2 d 3 h".
-pub fn format_minutes(minutes: i64) -> String {
-    const MINUTES_PER_HOUR: i64 = 60;
-    const MINUTES_PER_DAY: i64 = 24 * MINUTES_PER_HOUR;
-    let parts = [
-        (minutes / MINUTES_PER_DAY, "d"),
-        (minutes % MINUTES_PER_DAY / MINUTES_PER_HOUR, "h"),
-        (minutes % MINUTES_PER_HOUR, "min"),
-    ];
-    let label: Vec<String> = parts
-        .iter()
-        .filter(|(count, _)| *count != 0)
-        .map(|(count, unit)| format!("{count} {unit}"))
-        .collect();
-    if label.is_empty() {
-        "0 min".into()
-    } else {
-        label.join(" ")
+    match occurrence.when {
+        When::AllDay { .. } => "All day".into(),
+        When::Timed { start, end } => format_minutes(minutes_between(start, end).max(0)),
     }
 }
 
@@ -205,30 +156,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn durations_read_naturally() {
-        assert_eq!(format_minutes(45), "45 min");
-        assert_eq!(format_minutes(60), "1 h");
-        assert_eq!(format_minutes(180), "3 h");
-        assert_eq!(format_minutes(90), "1 h 30 min");
-        assert_eq!(format_minutes(0), "0 min");
-        assert_eq!(format_minutes(24 * 60), "1 d");
-        assert_eq!(format_minutes(2 * 24 * 60 + 180), "2 d 3 h");
-        assert_eq!(format_minutes(24 * 60 + 5), "1 d 5 min");
-    }
-
-    #[test]
-    fn unconfigured_calendars_cycle_fallback_colors() {
-        let calendar = |id: &str| CalendarEntry {
-            id: id.into(),
-            name: id.into(),
-            visible: true,
-            color_slot: None,
-        };
-        assert_eq!(color_slot(&calendar("a"), 1), "base09");
-        let configured = CalendarEntry {
-            color_slot: Some("base0C".into()),
-            ..calendar("b")
-        };
-        assert_eq!(color_slot(&configured, 1), "base0C");
+    fn calendar_colors_uses_resolved_slot_and_falls_back_for_unknown() {
+        let palette = Palette::default();
+        let entries = [
+            CalendarEntry {
+                id: "a".into(),
+                name: "A".into(),
+                visible: true,
+                color_slot: "base09".into(),
+            },
+            CalendarEntry {
+                id: "b".into(),
+                name: "B".into(),
+                visible: true,
+                color_slot: "base0C".into(),
+            },
+        ];
+        let colors = CalendarColors::new(&palette, &entries);
+        assert_eq!(colors.slot("a"), "base09");
+        assert_eq!(colors.slot("b"), "base0C");
+        assert_eq!(colors.slot("unknown"), ACCENT_SLOTS[0]);
     }
 }

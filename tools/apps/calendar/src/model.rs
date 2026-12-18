@@ -1,76 +1,105 @@
 //! App-level calendar data, decoupled from the domain crate's query types.
 
-use std::str::FromStr;
-
-use jiff::civil::{Date, DateTime};
+use jiff::civil::{Date, DateTime, Time};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CalendarEntry {
     pub id: String,
     pub name: String,
     pub visible: bool,
-    /// Base16 slot such as `base0D`; `None` falls back to a slot derived from the position.
-    pub color_slot: Option<String>,
+    /// Resolved Base16 slot such as `base0D`.
+    pub color_slot: String,
+}
+
+/// When an occurrence happens, parsed once from the calendar crate's stored text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum When {
+    /// Whole days; `first` and `last` are both inclusive.
+    AllDay { first: Date, last: Date },
+    /// Local start and end; the end may fall on a later day.
+    Timed { start: DateTime, end: DateTime },
+}
+
+impl When {
+    /// The first day the occurrence touches.
+    pub fn first_day(self) -> Date {
+        match self {
+            Self::AllDay { first, .. } => first,
+            Self::Timed { start, .. } => start.date(),
+        }
+    }
+
+    /// The last day the occurrence touches. A timed event ending exactly at midnight does not
+    /// touch the day it ends on.
+    pub fn last_day(self) -> Date {
+        let (first, last) = match self {
+            Self::AllDay { first, last } => (first, last),
+            Self::Timed { start, end } => {
+                let ends_at_midnight = end.time() == Time::midnight() && end.date() > start.date();
+                // An end after the start's date always has a previous day.
+                let last = if ends_at_midnight {
+                    end.date().yesterday().unwrap_or(end.date())
+                } else {
+                    end.date()
+                };
+                (start.date(), last)
+            }
+        };
+        last.max(first)
+    }
+
+    pub fn occurs_on(self, date: Date) -> bool {
+        self.first_day() <= date && date <= self.last_day()
+    }
 }
 
 /// One occurrence of an event inside the loaded range.
-/// `local_start`/`local_end` keep the crate's format: `YYYY-MM-DD` for all-day
-/// events (end exclusive) and `YYYY-MM-DDTHH:MM:SS` for timed events.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Occurrence {
     pub calendar_id: String,
     pub calendar_name: String,
     pub uid: String,
     pub title: String,
-    pub all_day: bool,
     pub recurring: bool,
     pub recurrence_id: Option<String>,
-    pub local_start: String,
-    pub local_end: String,
+    pub when: When,
 }
 
 impl Occurrence {
-    pub fn start(&self) -> Option<DateTime> {
-        parse_moment(&self.local_start)
+    pub fn all_day(&self) -> bool {
+        matches!(self.when, When::AllDay { .. })
     }
 
-    pub fn end(&self) -> Option<DateTime> {
-        parse_moment(&self.local_end)
-    }
-
-    pub fn start_date(&self) -> Option<Date> {
-        self.start().map(|start| start.date())
-    }
-
-    /// First and last day (inclusive) the occurrence touches, consistent with `occurs_on`:
-    /// exclusive all-day ends and timed ends at midnight do not touch their end date.
-    pub fn touched_days(&self) -> Option<(Date, Date)> {
-        let (start, end) = (self.start()?, self.end()?);
-        let ends_at_midnight =
-            end.time() == jiff::civil::Time::midnight() && end.date() > start.date();
-        let last = if self.all_day || ends_at_midnight {
-            end.date().yesterday().ok()?
-        } else {
-            end.date()
-        };
-        Some((start.date(), last.max(start.date())))
+    /// First and last day (inclusive) the occurrence touches.
+    pub fn touched_days(&self) -> (Date, Date) {
+        (self.when.first_day(), self.when.last_day())
     }
 
     pub fn occurs_on(&self, date: Date) -> bool {
-        let (Some(start), Some(end)) = (self.start(), self.end()) else {
-            return false;
-        };
-        let day_start = date.to_datetime(jiff::civil::Time::midnight());
-        if self.all_day {
-            return start.date() <= date && end.date() > date;
+        self.when.occurs_on(date)
+    }
+
+    /// The start as the UI and event keys spell it: `YYYY-MM-DD` for all-day events,
+    /// `YYYY-MM-DDTHH:MM:SS` for timed ones.
+    pub fn start_key(&self) -> String {
+        match self.when {
+            When::AllDay { first, .. } => first.to_string(),
+            When::Timed { start, .. } => start.to_string(),
         }
-        start.date() <= date && end > day_start
+    }
+
+    /// The end as the UI spells it: the last day for all-day events, the end moment for timed.
+    pub fn end_key(&self) -> String {
+        match self.when {
+            When::AllDay { last, .. } => last.to_string(),
+            When::Timed { end, .. } => end.to_string(),
+        }
     }
 
     pub fn is_same_event(&self, other: &EventKey) -> bool {
         self.calendar_id == other.calendar_id
             && self.uid == other.uid
-            && self.local_start == other.local_start
+            && self.start_key() == other.local_start
     }
 }
 
@@ -88,49 +117,49 @@ pub struct EventDetails {
     pub location: Option<String>,
 }
 
-fn parse_moment(value: &str) -> Option<DateTime> {
-    DateTime::from_str(value).ok().or_else(|| {
-        Date::from_str(value)
-            .ok()
-            .map(|date| date.to_datetime(jiff::civil::Time::midnight()))
-    })
-}
-
 #[cfg(test)]
 mod tests {
+    use jiff::civil::date;
+
     use super::*;
 
-    fn occurrence(start: &str, end: &str, all_day: bool) -> Occurrence {
-        Occurrence {
-            calendar_id: "work".into(),
-            calendar_name: "Work".into(),
-            uid: "a".into(),
-            title: "A".into(),
-            all_day,
-            recurring: false,
-            recurrence_id: None,
-            local_start: start.into(),
-            local_end: end.into(),
+    fn timed(start: &str, end: &str) -> When {
+        When::Timed {
+            start: start.parse().expect("test start"),
+            end: end.parse().expect("test end"),
         }
     }
 
     #[test]
-    fn all_day_end_is_exclusive() {
-        let event = occurrence("2026-12-17", "2026-12-19", true);
-        assert!(event.occurs_on(jiff::civil::date(2026, 12, 18)));
-        assert!(!event.occurs_on(jiff::civil::date(2026, 12, 19)));
+    fn all_day_range_is_inclusive() {
+        let when = When::AllDay {
+            first: date(2026, 12, 17),
+            last: date(2026, 12, 18),
+        };
+        assert!(when.occurs_on(date(2026, 12, 18)));
+        assert!(!when.occurs_on(date(2026, 12, 19)));
     }
 
     #[test]
     fn timed_event_spanning_midnight_occurs_on_both_days() {
-        let event = occurrence("2026-12-17T22:00:00", "2026-12-18T01:00:00", false);
-        assert!(event.occurs_on(jiff::civil::date(2026, 12, 18)));
-        assert!(!event.occurs_on(jiff::civil::date(2026, 12, 19)));
+        let when = timed("2026-12-17T22:00:00", "2026-12-18T01:00:00");
+        assert!(when.occurs_on(date(2026, 12, 18)));
+        assert!(!when.occurs_on(date(2026, 12, 19)));
     }
 
     #[test]
     fn timed_event_ending_at_midnight_does_not_leak_into_next_day() {
-        let event = occurrence("2026-12-17T22:00:00", "2026-12-18T00:00:00", false);
-        assert!(!event.occurs_on(jiff::civil::date(2026, 12, 18)));
+        let when = timed("2026-12-17T22:00:00", "2026-12-18T00:00:00");
+        assert_eq!(when.last_day(), date(2026, 12, 17));
+        assert!(!when.occurs_on(date(2026, 12, 18)));
+    }
+
+    #[test]
+    fn last_day_never_precedes_first_day() {
+        let when = When::AllDay {
+            first: date(2026, 12, 17),
+            last: date(2026, 12, 16),
+        };
+        assert_eq!(when.last_day(), date(2026, 12, 17));
     }
 }

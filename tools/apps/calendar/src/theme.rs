@@ -62,7 +62,9 @@ pub struct ResolvedTheme {
 }
 
 pub fn load() -> Result<ResolvedTheme, String> {
-    let dir = config_home().join("lumen");
+    let dir = calendar::config_home()
+        .map_err(|error| error.to_string())?
+        .join("lumen");
     let theme: ThemeFile = read_yaml(dir.join("theme.yaml"), "LUMEN_THEME_JSON")?
         .ok_or("lumen/theme.yaml is missing")?;
     let config: ConfigFile =
@@ -90,13 +92,6 @@ pub fn load() -> Result<ResolvedTheme, String> {
         font_size: config.font.size.unwrap_or(16.0),
         palette,
     })
-}
-
-fn config_home() -> PathBuf {
-    match std::env::var_os("XDG_CONFIG_HOME") {
-        Some(path) if !path.is_empty() => PathBuf::from(path),
-        _ => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"),
-    }
 }
 
 /// Prefers the pre-parsed JSON the Nix module exports, then the YAML file on disk.

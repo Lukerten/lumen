@@ -3,7 +3,7 @@
 import { EditorPopover } from "editor-popover.slint";
 import { Theme } from "../theme.slint";
 import { Workspace } from "../workspace.slint";
-import { Clock, DraftField, EventDraftUi } from "../types.slint";
+import { DraftField, EventDraftUi } from "../types.slint";
 import { DateField, TimeField } from "../controls/segmented-field.slint";
 import { Checkbox } from "../controls/toggles.slint";
 import { FieldMetrics } from "../controls/field-surface.slint";
@@ -35,7 +35,7 @@ export component WhenGroup inherits VerticalLayout {
     property <length> column-gap: Theme.em * 0.4;
     property <length> time-width: root.all-day ? 0px : Theme.em * 5.4;
     property <length> row-height: FieldMetrics.height;
-    property <int> total-minutes: root.span-minutes();
+    property <int> total-minutes: Workspace.span-minutes(start-date-field.value, start-time-field.value, end-date-field.value, end-time-field.value);
     // Both date fields reserve the wider caption, so their dates line up.
     property <length> caption-width: max(starts-caption.preferred-width, ends-caption.preferred-width);
 
@@ -74,15 +74,6 @@ export component WhenGroup inherits VerticalLayout {
         }
     }
 
-    // Minutes from start to end; 0 while a field is incomplete.
-    pure function span-minutes() -> int {
-        if start-date-field.value == "" || end-date-field.value == "" || start-time-field.value == "" || end-time-field.value == "" {
-            return 0;
-        }
-        return Workspace.days-between(start-date-field.value, end-date-field.value) * Clock.minutes-per-day
-            + Workspace.minutes-of(end-time-field.value) - Workspace.minutes-of(start-time-field.value);
-    }
-
     // Puts the end `duration-minutes` after the start; all-day events keep their day count.
     function follow-start() {
         if start-date-field.value == "" {
@@ -92,10 +83,9 @@ export component WhenGroup inherits VerticalLayout {
             root.keep-end-after-start();
             return;
         }
-        let end = Workspace.minutes-of(start-time-field.value) + root.duration-minutes;
-        let days = floor(end / Clock.minutes-per-day);
-        end-date-field.set-value(Workspace.shift-date(start-date-field.value, days));
-        end-time-field.set-value(Workspace.time-of-minutes(end - days * Clock.minutes-per-day));
+        let end = Workspace.end-after-duration(start-date-field.value, start-time-field.value, root.duration-minutes);
+        end-date-field.set-value(end.date);
+        end-time-field.set-value(end.time);
     }
 
     function remember-duration() {
@@ -105,8 +95,9 @@ export component WhenGroup inherits VerticalLayout {
     }
 
     function keep-end-after-start() {
-        if end-date-field.value == "" || Workspace.days-between(start-date-field.value, end-date-field.value) < 0 {
-            end-date-field.set-value(start-date-field.value);
+        let kept = Workspace.keep-end-date(start-date-field.value, end-date-field.value);
+        if kept != end-date-field.value {
+            end-date-field.set-value(kept);
         }
     }
 
