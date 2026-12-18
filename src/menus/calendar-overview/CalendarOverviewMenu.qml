@@ -6,6 +6,7 @@ import ".."
 Menu {
     id: root
 
+    signal newEventRequested(string date)
     signal openCalendarRequested(string date)
 
     menuName: "calendar-overview"
@@ -106,6 +107,7 @@ Menu {
                 width: parent.width
                 palette: root
                 date: root.todayKey
+                onNewEventRequested: date => root.newEventRequested(date)
                 onOpenCalendarRequested: date => root.openCalendarRequested(date)
             }
         }

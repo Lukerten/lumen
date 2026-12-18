@@ -42,6 +42,10 @@ Text {
         active: Config.serviceEnable("calendar")
         sourceComponent: Component {
             CalendarOverviewMenu {
+                onNewEventRequested: date => {
+                    calendarMenu.item?.close();
+                    CalendarApp.newEvent(date);
+                }
                 onOpenCalendarRequested: date => {
                     calendarMenu.item?.close();
                     CalendarApp.open(date);

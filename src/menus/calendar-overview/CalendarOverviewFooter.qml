@@ -5,29 +5,25 @@ Row {
     id: root
 
     required property var palette
-    signal openCalendarRequested(string date)
     required property string date
+    signal newEventRequested(string date)
+    signal openCalendarRequested(string date)
     readonly property real em: Config.fontSizeMedium
     readonly property int labelSize: Math.round(root.em * 0.875)
     spacing: root.em
     height: root.em * 3.2
 
-    Rectangle {
+    CalendarOverviewFooterButton {
         id: newEventButton
-        width: newEventLabel.implicitWidth + root.em * 1.8
         height: root.em * 2.4
         anchors.verticalCenter: parent.verticalCenter
+        horizontalPadding: root.em * 1.8
         radius: Config.barRounding * 0.65
         color: root.palette.menuAccentColor
-        Text {
-            id: newEventLabel
-            anchors.centerIn: parent
-            text: "+  New event"
-            color: Theme.palette.base00
-            font.family: Config.fontFamily
-            font.pixelSize: root.labelSize
-            font.weight: Font.DemiBold
-        }
+        label: "+  New event"
+        labelColor: Theme.palette.base00
+        labelSize: root.labelSize
+        onClicked: root.newEventRequested(root.date)
     }
 
     Item {
@@ -35,26 +31,14 @@ Row {
         height: 1
     }
 
-    Rectangle {
+    CalendarOverviewFooterButton {
         id: openCalendarButton
-        width: openCalendarLabel.implicitWidth + root.em
         height: root.em * 2.4
         anchors.verticalCenter: parent.verticalCenter
         radius: Config.barRounding * 0.55
-        color: "transparent"
-        Text {
-            id: openCalendarLabel
-            anchors.centerIn: parent
-            text: "Open calendar  →"
-            color: root.palette.menuAltColor
-            font.family: Config.fontFamily
-            font.pixelSize: root.labelSize
-            font.weight: Font.DemiBold
-        }
-        MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root.openCalendarRequested(root.date)
-        }
+        label: "Open calendar  →"
+        labelColor: root.palette.menuAltColor
+        labelSize: root.labelSize
+        onClicked: root.openCalendarRequested(root.date)
     }
 }
