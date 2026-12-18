@@ -1,7 +1,8 @@
-let
-  root = builtins.getEnv "LUMEN_ROOT";
-  flake = builtins.getFlake "path:${root}";
-  pkgs = flake.inputs.nixpkgs.legacyPackages.${builtins.currentSystem};
+{
+  flake ? builtins.getFlake "path:${builtins.getEnv "LUMEN_ROOT"}",
+  pkgs ? flake.inputs.nixpkgs.legacyPackages.${builtins.currentSystem},
+  settings ? {},
+}: let
   evaluated = pkgs.lib.evalModules {
     specialArgs = {inherit pkgs;};
     modules = [
@@ -23,10 +24,21 @@ let
             type = lib.types.attrsOf lib.types.attrs;
             default = {};
           };
+          wayland.windowManager.hyprland = {
+            enable = lib.mkEnableOption "Hyprland";
+            configType = lib.mkOption {
+              type = lib.types.enum ["hyprlang" "lua"];
+              default = "hyprlang";
+            };
+            settings = lib.mkOption {
+              type = lib.types.attrs;
+              default = {};
+            };
+          };
         };
       })
-      (import "${flake.outPath}/nix/modules")
-      {programs.lumen.enable = true;}
+      flake.homeManagerModules.default
+      {programs.lumen = {enable = true;} // settings;}
     ];
   };
   failedAssertions = builtins.filter (entry: !entry.assertion) evaluated.config.assertions;

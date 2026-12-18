@@ -1,19 +1,6 @@
 {
-  perSystem.treefmt = {
-    projectRootFile = "flake.nix";
-    flakeCheck = false;
-
-    programs = {
-      alejandra.enable = true;
-      deadnix.enable = true;
-      statix.enable = true;
-
-      qmlformat.enable = true;
-
-      shfmt.enable = true;
-      shellcheck.enable = true;
-    };
-
-    settings.global.excludes = ["flake.lock"];
-  };
-}
+  inputs,
+  pkgs,
+  ...
+}:
+(inputs.treefmt-nix.lib.evalModule pkgs (import ./treefmt.nix)).config.build.wrapper

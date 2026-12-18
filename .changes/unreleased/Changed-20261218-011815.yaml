@@ -1,0 +1,3 @@
+kind: Changed
+body: Resolve calendar paths from LUMEN_CALENDAR_DIR and XDG_CONFIG_HOME in one place, and apply configured calendar names, visibility and order to event lists and details.
+time: 2026-12-18T01:18:15.199263341+01:00

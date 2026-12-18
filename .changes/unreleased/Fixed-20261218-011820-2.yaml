@@ -1,0 +1,3 @@
+kind: Fixed
+body: calendarctl uses the shared calendar paths and preferences, the interactive add prompt only lists visible calendars, and delete honours --yes and checks the event before asking.
+time: 2026-12-18T01:18:20.876953122+01:00

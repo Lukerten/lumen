@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import "../../app"
 import "../../core"
 import "../../menus"
 
@@ -35,15 +36,28 @@ Text {
         text: root.text
     }
 
-    CalendarMenu {
+    Loader {
         id: calendarMenu
 
-        screenName: root.monitorName
+        active: CalendarApp.available
+        sourceComponent: Component {
+            CalendarOverviewMenu {
+                screenName: root.monitorName
+                onNewEventRequested: date => {
+                    calendarMenu.item?.close();
+                    CalendarApp.newEvent(date);
+                }
+                onOpenCalendarRequested: date => {
+                    calendarMenu.item?.close();
+                    CalendarApp.open(date);
+                }
+            }
+        }
     }
 
     ClickArea {
         anchors.fill: parent
         moduleName: "clock"
-        leftBuiltIn: () => calendarMenu.toggle()
+        leftBuiltIn: () => calendarMenu.item?.toggle()
     }
 }

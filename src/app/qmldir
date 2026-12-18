@@ -1,0 +1,3 @@
+module app
+singleton CalendarApp 1.0 calendar/CalendarApp.qml
+CalendarAppIpc 1.0 calendar/CalendarAppIpc.qml

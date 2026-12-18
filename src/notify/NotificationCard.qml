@@ -21,8 +21,6 @@ Item {
         return Quickshell.iconPath(icon, true);
     }
     readonly property int timeoutMs: {
-        // Quickshell 0.3.2 passes D-Bus expire_timeout through unchanged;
-        // despite the QML docs wording, this value is already milliseconds.
         const senderTimeout = Number(notification.expireTimeout);
         if (senderTimeout === 0)
             return 0;

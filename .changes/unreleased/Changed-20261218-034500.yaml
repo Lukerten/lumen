@@ -1,0 +1,3 @@
+kind: Changed
+body: calendarctl list and agenda leave out hidden calendars by default; pass --include-hidden to see them. Each occurrence now carries its calendar's colour slot, and the overview menu uses the same colours as lumen-calendar.
+time: 2026-12-18T03:45:00+01:00

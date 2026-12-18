@@ -7,7 +7,6 @@ Text {
     property string monitorName: ""
     property var style: ({})
 
-    // 󰒲 when the system may idle, 󰒳 while idling is inhibited.
     text: IdleInhibit.inhibited ? "󰒳" : "󰒲"
     font.family: root.style.family
     font.pixelSize: root.style.pixelSize

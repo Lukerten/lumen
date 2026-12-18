@@ -5,7 +5,6 @@ MouseArea {
 
     required property string moduleName
 
-    // Built-in behaviour per button, used only when the config sets no action.
     property var leftBuiltIn: null
     property var middleBuiltIn: null
     property var rightBuiltIn: null
@@ -22,6 +21,6 @@ MouseArea {
     }
 
     function dispatch(button, builtIn) {
-        Actions.runOr(Config.moduleAction(root.moduleName, "click-" + button), builtIn);
+        Actions.runOr(Config.moduleOption(root.moduleName, "click-" + button), builtIn);
     }
 }

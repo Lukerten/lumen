@@ -1,0 +1,3 @@
+kind: Fixed
+body: A RANGE=THISANDFUTURE override now changes the title, timezone and cancellation of later occurrences in event listings too, matching reminders. Moving an all-day event no longer leaves an invalid DURATION behind.
+time: 2026-12-18T03:45:00+01:00

@@ -53,7 +53,6 @@ QtObject {
         CurrentPlayer {}
     }
 
-    // Any layout name with this prefix is a custom block, configured under custom.<name>.
     readonly property string customPrefix: "custom-"
 
     function isCustom(name): bool {

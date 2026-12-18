@@ -1,0 +1,3 @@
+kind: Changed
+body: Rename the Rust calendar command-line package to calendar-cli while preserving its existing command set and agenda JSON contract.
+time: 2026-12-14T15:15:40+01:00

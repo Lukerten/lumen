@@ -25,7 +25,6 @@ Item {
         return root.style.color;
     }
 
-    // A state colour from config; unset falls back to the module's own colour.
     function slotColor(option): color {
         const slot = Config.moduleOption("batteryctl", option) ?? "";
         return slot === "" ? root.style.color : Theme.palette[slot];

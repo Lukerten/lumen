@@ -1,0 +1,48 @@
+{
+  "enable": {
+    "type": "bool",
+    "default": true
+  },
+  "height": {
+    "type": "int",
+    "default": 36
+  },
+  "rounding": {
+    "type": "int",
+    "defaultFrom": "rounding"
+  },
+  "gap": {
+    "type": "int",
+    "default": 8
+  },
+  "innerPadding": {
+    "type": "unsignedInt",
+    "default": 10,
+    "description": "Space on each side of a module inside a block."
+  },
+  "outerPadding": {
+    "type": "unsignedInt",
+    "default": 10,
+    "description": "Space on both outer edges of a block."
+  },
+  "spacing": {
+    "type": "unsignedInt",
+    "default": 6
+  },
+  "margin": {
+    "type": "unsignedInt",
+    "default": 12
+  },
+  "background": {
+    "type": "base16",
+    "defaultFrom": "background"
+  },
+  "color": {
+    "type": "base16",
+    "defaultFrom": "color"
+  },
+  "speed": {
+    "type": "int",
+    "default": 240
+  }
+}

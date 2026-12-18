@@ -1,0 +1,144 @@
+{
+  "rounding": {
+    "type": "unsignedInt",
+    "default": 10,
+    "description": "Default rounding for Lumen surfaces."
+  },
+  "background": {
+    "type": "base16",
+    "default": "base00",
+    "description": "Default background Base16 slot."
+  },
+  "background-alt": {
+    "type": "base16",
+    "default": "base02",
+    "description": "Alternative background Base16 slot."
+  },
+  "background-accent": {
+    "type": "base16",
+    "default": "base01",
+    "description": "Accent background Base16 slot."
+  },
+  "color": {
+    "type": "base16",
+    "default": "base05",
+    "description": "Default foreground Base16 slot."
+  },
+  "color-alt": {
+    "type": "base16",
+    "default": "base04",
+    "description": "Alternative foreground Base16 slot."
+  },
+  "color-accent": {
+    "type": "base16",
+    "default": "base0D",
+    "description": "Accent foreground Base16 slot."
+  },
+  "font": {
+    "family": {
+      "type": "string",
+      "default": "monospace",
+      "description": "Font family to use in Lumen."
+    },
+    "size": {
+      "type": "positiveInt",
+      "default": 16,
+      "description": "Font size to use in Lumen."
+    }
+  },
+  "notifications": {
+    "enable": {
+      "type": "bool",
+      "default": false,
+      "description": "Whether Lumen should own org.freedesktop.Notifications and show notification popups."
+    },
+    "background": {
+      "type": "base16",
+      "defaultFrom": "background",
+      "description": "Notification card background Base16 slot."
+    },
+    "color": {
+      "type": "base16",
+      "defaultFrom": "color",
+      "description": "Notification text Base16 slot."
+    },
+    "color-urgent": {
+      "type": "base16",
+      "default": null,
+      "description": "Urgent notification accent Base16 slot; defaults to base0A."
+    },
+    "color-normal": {
+      "type": "base16",
+      "default": null,
+      "description": "Normal notification accent Base16 slot; defaults to base0B."
+    },
+    "color-low": {
+      "type": "base16",
+      "default": null,
+      "description": "Low notification accent Base16 slot; defaults to base0E."
+    },
+    "monitor": {
+      "type": "string",
+      "default": null,
+      "description": "Monitor name for notification popups; when unset, use Hyprland's focused monitor."
+    },
+    "position": {
+      "type": "enum",
+      "values": ["top-right", "top-left", "bottom-right", "bottom-left"],
+      "default": "top-right"
+    },
+    "width": { "type": "positiveInt", "default": 380 },
+    "maxVisible": {
+      "type": "positiveInt",
+      "default": 3,
+      "description": "Maximum number of active notification cards across all outputs."
+    },
+    "timeout": {
+      "type": "unsignedInt",
+      "default": 5000,
+      "description": "Default Low/Normal notification timeout in milliseconds."
+    },
+    "spacing": {
+      "type": "unsignedInt",
+      "default": 8
+    },
+    "padding": {
+      "type": "unsignedInt",
+      "default": 14
+    },
+    "rounding": {
+      "type": "unsignedInt",
+      "defaultFrom": "rounding"
+    },
+    "margin": {
+      "type": "unsignedInt",
+      "default": 52
+    }
+  },
+  "menus": {
+    "color": {
+      "type": "base16",
+      "defaultFrom": "color"
+    },
+    "color-accent": {
+      "type": "base16",
+      "defaultFrom": "color-accent"
+    },
+    "color-alt": {
+      "type": "base16",
+      "defaultFrom": "color-alt"
+    },
+    "background": {
+      "type": "base16",
+      "defaultFrom": "background"
+    },
+    "background-accent": {
+      "type": "base16",
+      "defaultFrom": "background-accent"
+    },
+    "background-alt": {
+      "type": "base16",
+      "defaultFrom": "background-alt"
+    }
+  }
+}

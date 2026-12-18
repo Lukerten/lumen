@@ -1,0 +1,3 @@
+kind: Changed
+body: Package calendar-cli and calendar-monitor with Nix, keep the monitor's D-Bus library in its runtime closure, and use the host platform system attribute in Nix tooling.
+time: 2026-12-14T15:19:16+01:00

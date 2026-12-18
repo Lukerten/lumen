@@ -1,0 +1,9 @@
+[package]
+name = "calendard"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+calendar = { path = "../../crates/calendar" }
+watcher = { path = "../../crates/watcher" }
+notify-rust.workspace = true

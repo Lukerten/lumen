@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import "app"
 import "bar"
 import "core"
 import "notify"
@@ -19,6 +20,8 @@ ShellRoot {
     }
 
     MenuIpc {}
+
+    CalendarAppIpc {}
 
     Loader {
         active: Config.notificationsEnable

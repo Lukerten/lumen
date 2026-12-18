@@ -1,0 +1,3 @@
+kind: Added
+body: Add calendar reminder queries with VALARM timing and a one-hour fallback, and simplify date, error, and file-lock handling.
+time: 2026-12-14T15:16:36+01:00

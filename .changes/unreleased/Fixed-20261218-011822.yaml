@@ -1,0 +1,3 @@
+kind: Fixed
+body: lumen-calendar saves same-calendar edits in one write, never shows the previous event's details after a failed load, and no longer starts two primary instances when launched twice at once.
+time: 2026-12-18T01:18:22.148447318+01:00

@@ -6,7 +6,7 @@ dest="${XDG_CONFIG_HOME:-$HOME/.config}/lumen/theme.yaml"
 
 read -r -d '' expr <<'NIX' || true
 let
-  lumen = import (builtins.getEnv "LUMEN_ROOT" + "/scripts/eval-config.nix");
+  lumen = import (builtins.getEnv "LUMEN_ROOT" + "/scripts/eval-config.nix") {};
   scheme = lumen.evaluated.config.programs.lumen.colorscheme;
 in
   lumen.pkgs.runCommand "lumen-theme.yaml" {nativeBuildInputs = [lumen.pkgs.yq-go];} ''
