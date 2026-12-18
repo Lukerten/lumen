@@ -1,0 +1,3 @@
+kind: Breaking
+body: Rename lumen-calendar to calendar, matching calendard and calendarctl. The command, window class, desktop entry, socket and Nix package are all renamed; update any scripts or keybinds that call lumen-calendar.
+time: 2026-12-18T12:00:00.000000+01:00

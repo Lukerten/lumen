@@ -306,7 +306,7 @@ impl Workspace {
     }
 
     fn fail(&mut self, error: ActionError) {
-        eprintln!("lumen-calendar: {error}");
+        eprintln!("calendar: {error}");
         self.status.clear();
         self.error = error.0;
     }
@@ -344,7 +344,7 @@ fn success_message(action: Option<&CalendarAction>) -> &'static str {
 
 fn log_warnings(warnings: &[String]) {
     for warning in warnings {
-        eprintln!("lumen-calendar: warning: {warning}");
+        eprintln!("calendar: warning: {warning}");
     }
 }
 

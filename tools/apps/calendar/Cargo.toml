@@ -1,5 +1,5 @@
 [package]
-name = "lumen-calendar"
+name = "calendar-app"
 version = "0.1.0"
 edition = "2024"
 
@@ -18,3 +18,7 @@ slint-build = "1.19"
 
 [dev-dependencies]
 i-slint-backend-testing = "=1.19.1"
+
+[[bin]]
+name = "calendar"
+path = "src/main.rs"

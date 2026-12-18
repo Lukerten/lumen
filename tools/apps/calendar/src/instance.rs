@@ -9,7 +9,7 @@ use std::{
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 
-const SOCKET_NAME: &str = "lumen-calendar.sock";
+const SOCKET_NAME: &str = "calendar.sock";
 
 /// What an invocation asks the calendar window to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,7 +112,7 @@ impl Listener {
             for connection in self.incoming {
                 match connection {
                     Ok(connection) => read_requests(connection, &deliver),
-                    Err(error) => eprintln!("lumen-calendar: instance connection failed: {error}"),
+                    Err(error) => eprintln!("calendar: instance connection failed: {error}"),
                 }
             }
         });
@@ -123,11 +123,11 @@ fn read_requests(connection: IncomingConnection, deliver: &impl Fn(Request)) {
     for line in BufReader::new(connection).lines() {
         let line = match line {
             Ok(line) => line,
-            Err(error) => return eprintln!("lumen-calendar: reading request failed: {error}"),
+            Err(error) => return eprintln!("calendar: reading request failed: {error}"),
         };
         match decode(&line) {
             Ok(request) => deliver(request),
-            Err(error) => eprintln!("lumen-calendar: ignoring request {line:?}: {error}"),
+            Err(error) => eprintln!("calendar: ignoring request {line:?}: {error}"),
         }
     }
 }

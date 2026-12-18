@@ -1,4 +1,4 @@
-# lumen-calendar architecture
+# calendar architecture
 
 Rust + Slint port of the Quickshell calendar workspace (`src/menus/calendar-workspace`).
 Rust owns all state and I/O; Slint renders and reports intent. The only contract between
@@ -47,13 +47,13 @@ After a successful mutation the controller returns to the agenda and reloads, li
 
 ## Command line and single instance
 
-`lumen-calendar [--date YYYY-MM-DD] [--new]` — fixed contract with the Lumen shell.
-The first invocation binds `$XDG_RUNTIME_DIR/lumen-calendar.sock` and shows the window
-(Wayland app-id / class `lumen-calendar`). Later invocations write their request as one JSON line
+`calendar [--date YYYY-MM-DD] [--new]` — fixed contract with the Lumen shell.
+The first invocation binds `$XDG_RUNTIME_DIR/calendar.sock` and shows the window
+(Wayland app-id / class `calendar`). Later invocations write their request as one JSON line
 to that socket and exit 0. `--new` opens the new-event editor, otherwise the request shows
 the window; `--date` selects that date first. The primary applies requests through
 `Bridge::apply` (plain `Workspace` navigation) and raises itself via
-`hyprctl dispatch 'hl.dsp.focus({window="class:^lumen-calendar$"})'` when running on Hyprland.
+`hyprctl dispatch 'hl.dsp.focus({window="class:^calendar$"})'` when running on Hyprland.
 A socket left by a crashed instance is removed when connecting to it fails.
 `--bench` and `--exit-after-frame` skip single-instance entirely.
 
@@ -90,7 +90,7 @@ Each stub starts with a `PHASE 2` comment naming its QML counterpart.
 ```
 cd tools
 nix-shell -p pkg-config fontconfig freetype clippy --run \
-  'cargo build -p lumen-calendar && cargo clippy -p lumen-calendar --all-targets --no-deps -- -D warnings && cargo test -p lumen-calendar -p calendar'
+  'cargo build -p calendar-app && cargo clippy -p calendar-app --all-targets --no-deps -- -D warnings && cargo test -p calendar-app -p calendar'
 ```
 
 Running the window from a dev shell additionally needs `libxkbcommon`, `wayland` and

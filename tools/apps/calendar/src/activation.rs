@@ -6,7 +6,7 @@
 
 use std::process::Command;
 
-pub const APP_ID: &str = "lumen-calendar";
+pub const APP_ID: &str = "calendar";
 
 const HYPRLAND_SIGNATURE: &str = "HYPRLAND_INSTANCE_SIGNATURE";
 
@@ -16,7 +16,7 @@ pub fn raise_window() {
         return;
     }
     if let Err(error) = focus_on_hyprland() {
-        eprintln!("lumen-calendar: could not raise the window: {error}");
+        eprintln!("calendar: could not raise the window: {error}");
     }
 }
 

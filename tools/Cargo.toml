@@ -1,5 +1,5 @@
 [workspace]
-members = ["apps/calendarctl", "apps/calendard", "apps/lumen-calendar", "crates/calendar", "crates/watcher"]
+members = ["apps/calendarctl", "apps/calendard", "apps/calendar", "crates/calendar", "crates/watcher"]
 resolver = "3"
 
 [workspace.dependencies]

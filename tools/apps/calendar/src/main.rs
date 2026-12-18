@@ -134,7 +134,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return;
         }
         eprintln!(
-            "lumen-calendar: {event_count} events, data {:.1} ms, first frame {:.1} ms",
+            "calendar: {event_count} events, data {:.1} ms, first frame {:.1} ms",
             data_ready.as_secs_f64() * 1000.0,
             started.elapsed().as_secs_f64() * 1000.0,
         );
