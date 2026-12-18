@@ -39,7 +39,7 @@ Text {
     Loader {
         id: calendarMenu
 
-        active: Config.serviceEnable("calendar")
+        active: CalendarApp.available
         sourceComponent: Component {
             CalendarOverviewMenu {
                 onNewEventRequested: date => {
