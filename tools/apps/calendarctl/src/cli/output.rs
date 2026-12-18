@@ -40,7 +40,7 @@ pub(super) fn write_json(value: &impl serde::Serialize) -> Result<(), Box<dyn Er
     Ok(())
 }
 
-pub(super) fn print_warnings(warnings: Vec<String>) {
+pub(super) fn print_warnings(warnings: &[String]) {
     for warning in warnings {
         eprintln!("warning: {warning}");
     }

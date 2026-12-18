@@ -75,14 +75,29 @@ pub(super) fn prompt_yes_no(question: &str) -> io::Result<bool> {
     ))
 }
 
-pub(super) fn prompt_calendar(root: &std::path::Path) -> Result<String, Box<dyn Error>> {
-    let result = discover_calendars(root)?;
-    print_warnings(result.warnings);
-    if result.calendars.is_empty() {
-        return Err(invalid_input("no calendar directories were discovered").into());
+pub(super) fn confirm_deletion(uid: &str) -> Result<(), Box<dyn Error>> {
+    if !is_interactive() {
+        return Err(invalid_input("non-interactive deletion requires --yes").into());
+    }
+    if !prompt_yes_no(&format!("Delete event {uid}? [y/N] "))? {
+        return Err(invalid_input("deletion cancelled").into());
+    }
+    Ok(())
+}
+
+pub(super) fn prompt_calendar(root: &Path, config_path: &Path) -> Result<String, Box<dyn Error>> {
+    let result = load_calendars(root, config_path)?;
+    print_warnings(&result.warnings);
+    let visible = result
+        .calendars
+        .into_iter()
+        .filter(|calendar| calendar.visible)
+        .collect::<Vec<_>>();
+    if visible.is_empty() {
+        return Err(invalid_input("no visible calendars were discovered").into());
     }
     eprintln!("Select a calendar by ID:");
-    for calendar in result.calendars {
+    for calendar in visible {
         eprintln!("  {} — {}", calendar.id, calendar.display_name);
     }
     Ok(prompt_value("Calendar ID: ")?)

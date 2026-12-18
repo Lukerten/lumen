@@ -1,4 +1,4 @@
-use calendar::{Date, agenda_in_range};
+use calendar::{Date, agenda_in_calendars};
 
 use super::*;
 
@@ -9,9 +9,7 @@ pub(super) fn agenda_for_calendars(
     included: &[String],
     excluded: &[String],
 ) -> Result<calendar::AgendaResult, Box<dyn Error>> {
-    let mut discovery = discover_calendars(root)?;
-    let mut warnings = discovery.warnings;
-    warnings.extend(apply_preferences(&mut discovery.calendars, config_path)?);
+    let discovery = load_calendars(root, config_path)?;
     for id in included.iter().chain(excluded) {
         if !discovery
             .calendars
@@ -25,20 +23,14 @@ pub(super) fn agenda_for_calendars(
             .into());
         }
     }
-    let mut result = calendar::AgendaResult {
-        warnings,
-        ..Default::default()
-    };
-    for calendar in discovery.calendars.iter().filter(|calendar| {
+    let selected = discovery.calendars.iter().filter(|calendar| {
         (included.is_empty() || included.contains(&calendar.id))
             && !excluded.contains(&calendar.id)
             && calendar.visible
-    }) {
-        let agenda = agenda_in_range(calendar.path(), date)?;
-        result.warnings.extend(agenda.warnings);
-        for (day, entries) in agenda.days {
-            result.days.entry(day).or_default().extend(entries);
-        }
-    }
+    });
+    let mut result = agenda_in_calendars(selected, date)?;
+    let mut warnings = discovery.warnings;
+    warnings.append(&mut result.warnings);
+    result.warnings = warnings;
     Ok(result)
 }

@@ -1,10 +1,13 @@
-use std::{error::Error, io, path::PathBuf};
+use std::{
+    error::Error,
+    io,
+    path::{Path, PathBuf},
+};
 
 use calendar::{
-    CalendarPreferencePatch, DateRange, EventDraft, EventPatch, RecurrenceScope, ReminderPatch,
-    add_event, apply_preferences, calendar_event_details, delete_event, discover_calendars,
-    edit_event, event_is_recurring, events_in_calendars, move_event, reorder_calendars,
-    update_preferences,
+    CalendarPaths, CalendarPreferencePatch, DateRange, EventDraft, EventPatch, RecurrenceScope,
+    ReminderPatch, add_event, calendar_event_details, delete_event, edit_event, event_is_recurring,
+    events_in_calendars, load_calendars, move_event, reorder_calendars, update_preferences,
 };
 use clap::Parser;
 
@@ -20,15 +23,10 @@ use output::*;
 
 pub(super) fn run() -> Result<(), Box<dyn Error>> {
     let args = Args::parse();
-    let root = match args.root {
-        Some(root) => root,
-        None => {
-            let home = std::env::var_os("HOME")
-                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))?;
-            PathBuf::from(home).join("Calendars")
-        }
-    };
-    let config_path = calendar_config_path(args.config)?;
+    let CalendarPaths {
+        root,
+        config: config_path,
+    } = calendar_paths(args.root, args.config)?;
 
     match args.command {
         Command::Agenda {
@@ -44,7 +42,7 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                 &include_calendars,
                 &exclude_calendars,
             )?;
-            print_warnings(result.warnings);
+            print_warnings(&result.warnings);
             if human {
                 write_human_agenda(&result.days)?;
             } else {
@@ -54,14 +52,7 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
         Command::Calendars {
             command: CalendarCommand::List,
         } => {
-            let mut result = discover_calendars(&root)?;
-            result
-                .warnings
-                .extend(apply_preferences(&mut result.calendars, &config_path)?);
-            print_warnings(result.warnings);
-            write_json(&CalendarsOutput {
-                calendars: result.calendars,
-            })?;
+            write_calendars(&root, &config_path)?;
         }
         Command::Calendars {
             command: CalendarCommand::Set(set),
@@ -93,39 +84,25 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                     reset_color: set.reset_color,
                 },
             )?;
-            let mut result = discover_calendars(&root)?;
-            result
-                .warnings
-                .extend(apply_preferences(&mut result.calendars, &config_path)?);
-            print_warnings(result.warnings);
-            write_json(&CalendarsOutput {
-                calendars: result.calendars,
-            })?;
+            write_calendars(&root, &config_path)?;
         }
         Command::Calendars {
             command: CalendarCommand::Reorder(order),
         } => {
             reorder_calendars(&root, &config_path, &order.calendars)?;
-            let mut result = discover_calendars(&root)?;
-            result
-                .warnings
-                .extend(apply_preferences(&mut result.calendars, &config_path)?);
-            print_warnings(result.warnings);
-            write_json(&CalendarsOutput {
-                calendars: result.calendars,
-            })?;
+            write_calendars(&root, &config_path)?;
         }
         Command::List(list) => {
             let range = DateRange::new(list.from, list.to.unwrap_or(list.from))?;
-            let result = events_in_calendars(&root, range, &list.calendars)?;
-            print_warnings(result.warnings);
+            let result = events_in_calendars(&root, &config_path, range, &list.calendars)?;
+            print_warnings(&result.warnings);
             write_json(&EventsOutput {
                 events: result.events,
             })?;
         }
         Command::Show { calendar, uid } => {
-            let result = calendar_event_details(&root, &calendar, &uid)?;
-            print_warnings(result.warnings);
+            let result = calendar_event_details(&root, &config_path, &calendar, &uid)?;
+            print_warnings(&result.warnings);
             let details = result.details.ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::NotFound,
@@ -138,7 +115,7 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
             let interactive = is_interactive();
             let calendar = match add.calendar {
                 Some(calendar) => calendar,
-                None if interactive => prompt_calendar(&root)?,
+                None if interactive => prompt_calendar(&root, &config_path)?,
                 None => {
                     return Err(invalid_input(
                         "--calendar is required outside an interactive terminal",
@@ -195,7 +172,7 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                     no_reminder: add.no_reminder,
                 },
             )?;
-            print_warnings(result.warnings.clone());
+            print_warnings(&result.warnings);
             write_json(&result)?;
         }
         Command::Edit(edit) => {
@@ -264,7 +241,7 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                 scope,
                 &patch,
             )?;
-            print_warnings(result.warnings.clone());
+            print_warnings(&result.warnings);
             write_json(&result)?;
         }
         Command::Move(movement) => {
@@ -281,21 +258,16 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                 &movement.start,
                 movement.end.as_deref(),
             )?;
-            print_warnings(result.warnings.clone());
+            print_warnings(&result.warnings);
             write_json(&result)?;
         }
         Command::Delete(delete) => {
-            let interactive = is_interactive();
-            if interactive {
-                if !prompt_yes_no(&format!("Delete event {}? [y/N] ", delete.uid))? {
-                    return Err(invalid_input("deletion cancelled").into());
-                }
-            } else if !delete.yes {
-                return Err(invalid_input("non-interactive deletion requires --yes").into());
-            }
             let recurring = event_is_recurring(&root, &delete.calendar, &delete.uid)?;
             let scope = mutation_scope(recurring, delete.scope)?;
             let recurrence_id = recurrence_id_for(scope, delete.recurrence_id)?;
+            if !delete.yes {
+                confirm_deletion(&delete.uid)?;
+            }
             let result = delete_event(
                 &root,
                 &delete.calendar,
@@ -303,24 +275,32 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                 recurrence_id.as_deref(),
                 scope,
             )?;
-            print_warnings(result.warnings.clone());
+            print_warnings(&result.warnings);
             write_json(&result)?;
         }
     }
     Ok(())
 }
 
-fn calendar_config_path(override_path: Option<PathBuf>) -> io::Result<PathBuf> {
-    if let Some(path) = override_path {
-        return Ok(path);
+fn write_calendars(root: &Path, config_path: &Path) -> Result<(), Box<dyn Error>> {
+    let result = load_calendars(root, config_path)?;
+    print_warnings(&result.warnings);
+    write_json(&CalendarsOutput {
+        calendars: result.calendars,
+    })
+}
+
+/// Explicit --root/--config flags win over the shared environment defaults.
+fn calendar_paths(root: Option<PathBuf>, config: Option<PathBuf>) -> io::Result<CalendarPaths> {
+    if let (Some(root), Some(config)) = (&root, &config) {
+        return Ok(CalendarPaths {
+            root: root.clone(),
+            config: config.clone(),
+        });
     }
-    let config_home = match std::env::var_os("XDG_CONFIG_HOME") {
-        Some(path) if !path.is_empty() => PathBuf::from(path),
-        _ => {
-            let home = std::env::var_os("HOME")
-                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))?;
-            PathBuf::from(home).join(".config")
-        }
-    };
-    Ok(config_home.join("lumen/calendar.yaml"))
+    let defaults = CalendarPaths::from_env()?;
+    Ok(CalendarPaths {
+        root: root.unwrap_or(defaults.root),
+        config: config.unwrap_or(defaults.config),
+    })
 }
