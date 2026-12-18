@@ -42,7 +42,6 @@ in {
   };
 
   config = mkIf cfg.enable {
-    # lumen-calendar in the profile puts its desktop entry and command on the user's PATH.
     home.packages = [cfg.package] ++ optional cfg.config.services.calendar.enable lumenCalendarPackage;
 
     xdg.configFile."lumen/config.yaml".source = mkConfig "lumen-config.yaml" (pruneConfig cfg.config);
