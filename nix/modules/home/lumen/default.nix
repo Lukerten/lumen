@@ -7,8 +7,13 @@
 with lib; let
   cfg = config.programs.lumen;
   mkConfig = (pkgs.formats.yaml {}).generate;
-  calendardPackage = pkgs.callPackage ../../../packages/calendard.nix {};
-  lumenCalendarPackage = pkgs.callPackage ../../../packages/lumen-calendar.nix {};
+  # One set of derivations shared by the wrapped package and the user units.
+  lumenPackages = {
+    lumen = pkgs.callPackage ../../../packages/lumen.nix {};
+    calendard = pkgs.callPackage ../../../packages/calendard.nix {};
+    calendarctl = pkgs.callPackage ../../../packages/calendarctl.nix {};
+    lumen-calendar = pkgs.callPackage ../../../packages/lumen-calendar.nix {};
+  };
   inherit ((import ../../../lib {inherit lib;})) pruneConfig;
 in {
   imports = [
@@ -28,10 +33,7 @@ in {
       type = types.package;
       default = import ../../../package.nix {
         inherit pkgs;
-        perSystem.self = {
-          calendarctl = pkgs.callPackage ../../../packages/calendarctl.nix {};
-          lumen-calendar = lumenCalendarPackage;
-        };
+        perSystem.self = lumenPackages;
       };
     };
 
@@ -42,7 +44,7 @@ in {
   };
 
   config = mkIf cfg.enable {
-    home.packages = [cfg.package] ++ optional cfg.config.services.calendar.enable lumenCalendarPackage;
+    home.packages = [cfg.package];
 
     xdg.configFile."lumen/config.yaml".source = mkConfig "lumen-config.yaml" (pruneConfig cfg.config);
     xdg.configFile."lumen/theme.yaml".source = cfg.colorscheme;
@@ -72,7 +74,7 @@ in {
         X-Restart-Triggers = [config.xdg.configFile."lumen/config.yaml".source];
       };
       Service = {
-        ExecStart = getExe calendardPackage;
+        ExecStart = getExe' cfg.package "calendard";
         Environment = ["XDG_RUNTIME_DIR=%t" "DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus"];
         Restart = "on-failure";
         RestartSec = "5s";
