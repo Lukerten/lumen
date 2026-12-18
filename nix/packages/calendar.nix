@@ -25,10 +25,10 @@ in
     desktopItems = [
       (pkgs.makeDesktopItem {
         name = "calendar";
-        desktopName = "Lumen Calendar";
+        desktopName = "Calendar";
         comment = "View and edit your calendars";
         exec = "calendar";
-        icon = "x-office-calendar";
+        icon = "calendar";
         categories = ["Office" "Calendar"];
         # Matches the Wayland app-id, so launchers group the window with this entry.
         startupWMClass = "calendar";
@@ -39,6 +39,10 @@ in
         };
       })
     ];
+    postInstall = ''
+      mkdir -p "$out/share/icons"
+      cp -r "$src/apps/calendar/assets/icons/hicolor" "$out/share/icons/"
+    '';
     postFixup = ''
       patchelf --add-rpath ${pkgs.lib.makeLibraryPath runtimeLibraries} $out/bin/calendar
     '';
