@@ -1,0 +1,3 @@
+kind: Fixed
+body: The reminder daemon keeps running when a notification or calendar reload fails, retries the reload, and rescans after watcher errors.
+time: 2026-12-18T01:18:21.295592835+01:00
