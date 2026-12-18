@@ -5,7 +5,7 @@ import Quickshell
 import "../../core"
 
 QtObject {
-    readonly property string command: "lumen-calendar"
+    readonly property string command: "calendar"
     readonly property bool available: Config.serviceEnable("calendar")
 
     function isValidDate(date: string): bool {
