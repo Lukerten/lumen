@@ -6,3 +6,4 @@ CalendarOverviewHeader 1.0 calendar-overview/CalendarOverviewHeader.qml
 CalendarOverviewEventList 1.0 calendar-overview/CalendarOverviewEventList.qml
 CalendarOverviewEvent 1.0 calendar-overview/CalendarOverviewEvent.qml
 CalendarOverviewFooter 1.0 calendar-overview/CalendarOverviewFooter.qml
+CalendarOverviewFooterButton 1.0 calendar-overview/CalendarOverviewFooterButton.qml

@@ -1,5 +1,6 @@
 import QtQuick
 import "../../core"
+import ".."
 
 Row {
     id: root
