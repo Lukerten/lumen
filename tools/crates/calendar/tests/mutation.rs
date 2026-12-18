@@ -66,6 +66,96 @@ fn moving_with_edits_commits_the_patch_in_the_destination_calendar() {
     assert!(destination.contains("DTEND;VALUE=DATE:20260322"));
 }
 
+#[test]
+fn conflicting_destination_timezone_rejects_move_without_writing_either_calendar() {
+    let fixture = Fixture::new();
+    let destination = fixture.0.join("home");
+    fs::create_dir_all(&destination).unwrap();
+    let source_bytes = concat!(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//Calendar//EN\r\n",
+        "BEGIN:VTIMEZONE\r\nTZID:Test/Zone\r\nBEGIN:STANDARD\r\n",
+        "DTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+0000\r\n",
+        "END:STANDARD\r\nEND:VTIMEZONE\r\n",
+        "BEGIN:VEVENT\r\nUID:timezone-move@example.test\r\nDTSTAMP:20260301T000000Z\r\n",
+        "DTSTART;TZID=Test/Zone:20260310T090000\r\nDTEND;TZID=Test/Zone:20260310T100000\r\n",
+        "SUMMARY:Source event\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    );
+    let destination_bytes = concat!(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//Calendar//EN\r\n",
+        "BEGIN:VTIMEZONE\r\nTZID:Test/Zone\r\nBEGIN:STANDARD\r\n",
+        "DTSTART:19700101T000000\r\nTZOFFSETFROM:+0000\r\nTZOFFSETTO:+0100\r\n",
+        "END:STANDARD\r\nEND:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    );
+    let source_path = fixture.calendar_file();
+    let destination_path = destination.join("events.ics");
+    fs::write(&source_path, source_bytes).unwrap();
+    fs::write(&destination_path, destination_bytes).unwrap();
+
+    let error = move_event(
+        fixture.root(),
+        "work",
+        Some("home"),
+        "timezone-move@example.test",
+        None,
+        None,
+        &EventPatch {
+            summary: Some("Must not be written".into()),
+            ..EventPatch::default()
+        },
+    )
+    .unwrap_err();
+
+    assert!(
+        matches!(error, CalendarError::Invalid(message) if message.contains("conflicting VTIMEZONE"))
+    );
+    assert_eq!(fs::read(source_path).unwrap(), source_bytes.as_bytes());
+    assert_eq!(
+        fs::read(destination_path).unwrap(),
+        destination_bytes.as_bytes()
+    );
+}
+
+#[test]
+fn moving_into_a_uid_collision_preserves_both_events() {
+    let fixture = Fixture::new();
+    let destination = fixture.0.join("home");
+    fs::create_dir_all(&destination).unwrap();
+    add_event(fixture.root(), "work", &draft("collision@example.test")).unwrap();
+    let destination_path = destination.join("events.ics");
+    fs::write(
+        &destination_path,
+        concat!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//Calendar//EN\r\n",
+            "BEGIN:VEVENT\r\nUID:collision@example.test\r\nDTSTAMP:20260301T000000Z\r\n",
+            "DTSTART;VALUE=DATE:20260310\r\nDTEND;VALUE=DATE:20260311\r\n",
+            "SUMMARY:Destination event\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        ),
+    )
+    .unwrap();
+
+    let moved = move_event(
+        fixture.root(),
+        "work",
+        Some("home"),
+        "collision@example.test",
+        None,
+        None,
+        &EventPatch {
+            summary: Some("Moved event".into()),
+            ..EventPatch::default()
+        },
+    )
+    .unwrap();
+
+    assert_ne!(moved.uid, "collision@example.test");
+    let source = fs::read_to_string(fixture.calendar_file()).unwrap();
+    let destination = fs::read_to_string(destination_path).unwrap();
+    assert!(!source.contains("collision@example.test"));
+    assert!(destination.contains("SUMMARY:Destination event"));
+    assert!(destination.contains(&format!("UID:{}", moved.uid)));
+    assert!(destination.contains("SUMMARY:Moved event"));
+}
+
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);

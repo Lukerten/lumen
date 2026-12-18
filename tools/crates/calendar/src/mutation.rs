@@ -479,14 +479,41 @@ fn move_series_to_calendar(
     validate_calendar(&source, &source_path)?;
     let target_updated = target.to_bytes();
     let source_updated = source.to_bytes();
-    save(&target_path, target_original.as_deref(), &target_updated)?;
-    if let Err(error) = save(&source_path, Some(&source_original), &source_updated) {
-        match fs::read(&source_path) {
-            Ok(actual) if actual == source_updated => {}
+    persist_cross_calendar_move(
+        &target_path,
+        target_original.as_deref(),
+        &target_updated,
+        &source_path,
+        &source_original,
+        &source_updated,
+        save,
+    )?;
+    Ok(MutationResult {
+        calendar_id: target_calendar_id.to_owned(),
+        uid: moved_uid,
+        path: target_path,
+        event: Some(event_result),
+        warnings: Vec::new(),
+    })
+}
+
+fn persist_cross_calendar_move(
+    target_path: &Path,
+    target_original: Option<&[u8]>,
+    target_updated: &[u8],
+    source_path: &Path,
+    source_original: &[u8],
+    source_updated: &[u8],
+    mut save_file: impl FnMut(&Path, Option<&[u8]>, &[u8]) -> Result<(), CalendarError>,
+) -> Result<(), CalendarError> {
+    save_file(target_path, target_original, target_updated)?;
+    if let Err(error) = save_file(source_path, Some(source_original), source_updated) {
+        match fs::read(source_path) {
+            Ok(actual) if actual == source_updated => return Ok(()),
             Ok(actual) if actual == source_original => {
                 let rollback = match target_original {
-                    Some(original) => write_atomic(&target_path, &original),
-                    None => fs::remove_file(&target_path),
+                    Some(original) => write_atomic(target_path, original),
+                    None => fs::remove_file(target_path),
                 };
                 if let Err(rollback_error) = rollback {
                     return Err(CalendarError::Invalid(format!(
@@ -504,13 +531,7 @@ fn move_series_to_calendar(
             }
         }
     }
-    Ok(MutationResult {
-        calendar_id: target_calendar_id.to_owned(),
-        uid: moved_uid,
-        path: target_path,
-        event: Some(event_result),
-        warnings: Vec::new(),
-    })
+    Ok(())
 }
 
 fn calendar_contains_uid(directory: &Path, uid: &str) -> Result<bool, CalendarError> {
@@ -683,5 +704,113 @@ impl RootLock {
             }
         })?;
         Ok(Self { _guard: guard })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        fs,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    use super::{CalendarError, persist_cross_calendar_move, save};
+
+    fn test_paths(label: &str) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+        let directory = std::env::temp_dir().join(format!(
+            "lumen-cross-move-{label}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&directory).unwrap();
+        (
+            directory.join("source.ics"),
+            directory.join("target.ics"),
+            directory,
+        )
+    }
+
+    #[test]
+    fn failed_source_write_rolls_back_existing_or_new_destination() {
+        for original_target in [Some(b"old target".as_slice()), None] {
+            let (source, target, directory) = test_paths("rollback");
+            let original_source = b"old source";
+            let updated_source = b"updated source";
+            let updated_target = b"updated target";
+            fs::write(&source, original_source).unwrap();
+            if let Some(original) = original_target {
+                fs::write(&target, original).unwrap();
+            }
+
+            let mut writes = 0;
+            let result = persist_cross_calendar_move(
+                &target,
+                original_target,
+                updated_target,
+                &source,
+                original_source,
+                updated_source,
+                |path, original, updated| {
+                    writes += 1;
+                    if writes == 2 {
+                        Err(CalendarError::Invalid(
+                            "injected source write failure".into(),
+                        ))
+                    } else {
+                        save(path, original, updated)
+                    }
+                },
+            );
+
+            assert!(
+                matches!(result, Err(CalendarError::Invalid(message)) if message.contains("injected source write failure"))
+            );
+            assert_eq!(fs::read(&source).unwrap(), original_source);
+            match original_target {
+                Some(original) => assert_eq!(fs::read(&target).unwrap(), original),
+                None => assert!(!target.exists()),
+            }
+            fs::remove_dir_all(directory).unwrap();
+        }
+    }
+
+    #[test]
+    fn ambiguous_source_write_preserves_destination_to_avoid_losing_the_event() {
+        let (source, target, directory) = test_paths("ambiguous");
+        let original_source = b"old source";
+        let updated_source = b"updated source";
+        let original_target = b"old target";
+        let updated_target = b"updated target";
+        fs::write(&source, original_source).unwrap();
+        fs::write(&target, original_target).unwrap();
+
+        let mut writes = 0;
+        let result = persist_cross_calendar_move(
+            &target,
+            Some(original_target),
+            updated_target,
+            &source,
+            original_source,
+            updated_source,
+            |path, original, updated| {
+                writes += 1;
+                if writes == 2 {
+                    fs::write(path, b"partial source write").map_err(CalendarError::from)?;
+                    Err(CalendarError::Invalid("injected uncertain write".into()))
+                } else {
+                    save(path, original, updated)
+                }
+            },
+        );
+
+        assert!(
+            matches!(result, Err(CalendarError::Invalid(message)) if message.contains("destination preserved"))
+        );
+        assert_eq!(fs::read(&source).unwrap(), b"partial source write");
+        assert_eq!(fs::read(&target).unwrap(), updated_target);
+        fs::remove_dir_all(directory).unwrap();
     }
 }
