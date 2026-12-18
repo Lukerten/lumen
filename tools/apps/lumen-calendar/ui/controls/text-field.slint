@@ -5,14 +5,9 @@ import { FieldMetrics, FieldSurface } from "field-surface.slint";
 export component TextField inherits FieldSurface {
     in property <string> placeholder;
     in-out property <string> text <=> input.text;
-    out property <bool> has-focus: input.has-focus;
     callback accepted(string);
     // The user changed the text.
     callback edited(string);
-
-    public function grab-focus() {
-        input.focus();
-    }
 
     height: FieldMetrics.height;
     focused: input.has-focus;

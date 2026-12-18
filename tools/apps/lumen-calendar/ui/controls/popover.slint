@@ -9,7 +9,6 @@ export component SelectField inherits FieldSurface {
     in property <string> text;
     in property <color> dot-color;
     in property <bool> open;
-    out property <bool> has-focus: focus.has-focus;
     callback toggle();
 
     public function grab-focus() {

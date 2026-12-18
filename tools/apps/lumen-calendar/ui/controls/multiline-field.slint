@@ -5,12 +5,7 @@ import { FieldMetrics, FieldSurface } from "field-surface.slint";
 export component MultilineField inherits FieldSurface {
     in property <string> placeholder;
     in-out property <string> text <=> input.text;
-    out property <bool> has-focus: input.has-focus;
     callback edited(string);
-
-    public function grab-focus() {
-        input.focus();
-    }
 
     // Top inset puts the first line where a single-line field's text sits.
     property <length> inset: (FieldMetrics.height - placeholder.preferred-height) / 2;

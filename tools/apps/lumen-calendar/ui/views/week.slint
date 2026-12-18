@@ -131,7 +131,7 @@ component EventBlock inherits Rectangle {
     focus := FocusScope {
         focus-on-click: false;
         key-pressed(event) => {
-            if (event.text == Key.Return || event.text == Key.Space) {
+            if event.text == Key.Return || event.text == Key.Space {
                 Workspace.open-event(root.item.event);
                 return accept;
             }
@@ -142,10 +142,10 @@ component EventBlock inherits Rectangle {
     touch := TouchArea {
         mouse-cursor: root.dragging ? MouseCursor.grabbing : MouseCursor.pointer;
         pointer-event(e) => {
-            if (e.kind != PointerEventKind.up || e.button != PointerEventButton.left) {
+            if e.kind != PointerEventKind.up || e.button != PointerEventButton.left {
                 return;
             }
-            if (!root.dragging) {
+            if !root.dragging {
                 Workspace.open-event(root.item.event);
                 return;
             }
@@ -229,7 +229,7 @@ export component WeekView inherits VerticalLayout {
 
     function move(item: WeekEventUi, day: int, requested-start: int) {
         // Scope choices and multi-day spans belong to the editor.
-        if (item.event.recurring || root.spans-midnight(item)) {
+        if item.event.recurring || root.spans-midnight(item) {
             root.move-in-editor(item);
             return;
         }
@@ -238,7 +238,7 @@ export component WeekView inherits VerticalLayout {
         let start = min(requested-start, Clock.minutes-per-day - duration);
         let date = Workspace.week-days[day].date;
         let end = start + duration < Clock.minutes-per-day ? root.moment(date, start + duration) : root.next-midnight(day);
-        if (end == "") {
+        if end == "" {
             root.move-in-editor(item);
             return;
         }

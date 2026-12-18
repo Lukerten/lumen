@@ -7,7 +7,6 @@ export component Checkbox inherits Rectangle {
     in property <string> text;
     in-out property <bool> checked;
     in property <length> font-size: Theme.em * 0.78;
-    out property <bool> has-focus: focus.has-focus;
     callback toggled(bool);
 
     min-width: box.width + Theme.em * 0.45 + caption.preferred-width + Theme.em * 0.3;
@@ -81,7 +80,6 @@ export component Checkbox inherits Rectangle {
 export component SegmentedTrack inherits Rectangle {
     in property <[string]> labels;
     in-out property <int> selected-index;
-    out property <bool> has-focus: focus.has-focus;
     callback selected(int);
 
     public function grab-focus() {

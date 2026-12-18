@@ -135,8 +135,7 @@ export component WhenGroup inherits VerticalLayout {
             label: "Start date";
             caption: "Starts";
             caption-width: root.caption-width;
-            x: 0;
-            width: parent.width - self.x - (root.all-day ? 0px : root.time-width + root.column-gap);
+            width: parent.width - (root.all-day ? 0px : root.time-width + root.column-gap);
             today: root.today;
             edited => {
                 root.follow-start();
@@ -174,8 +173,7 @@ export component WhenGroup inherits VerticalLayout {
             label: "End date";
             caption: "Ends";
             caption-width: root.caption-width;
-            x: 0;
-            width: parent.width - self.x - (root.all-day ? 0px : root.time-width + root.column-gap);
+            width: parent.width - (root.all-day ? 0px : root.time-width + root.column-gap);
             today: root.today;
             edited => {
                 root.remember-duration();
@@ -222,7 +220,7 @@ export component WhenGroup inherits VerticalLayout {
             width: parent.width - self.x;
             height: parent.height;
             horizontal-alignment: right;
-            text: root.total-minutes > 0 ? Workspace.duration-label(root.total-minutes) : "";
+            text: Workspace.duration-label(root.total-minutes);
             color: Theme.color-alt;
             font-size: Theme.em * 0.72;
             vertical-alignment: center;

@@ -23,14 +23,10 @@ export component Pressable inherits Rectangle {
     in property <color> focus-ring-color: Theme.color-accent;
     out property <bool> has-hover: touch.has-hover;
     out property <bool> is-pressed: touch.pressed || key-held;
-    out property <bool> has-focus: focus.has-focus;
     out property <bool> has-keyboard-focus: focus.has-focus && keyboard-focused;
     property <bool> key-held;
     property <bool> keyboard-focused;
     callback clicked();
-    // Keys the control handles besides activation, e.g. arrows on a reorder grip.
-    callback extra-key(KeyEvent) -> EventResult;
-    extra-key(event) => { reject }
 
     // Programmatic focus moves keyboard focus along a flow, so it shows the ring.
     public function grab-focus() {
@@ -67,7 +63,7 @@ export component Pressable inherits Rectangle {
                 root.key-held = true;
                 return accept;
             }
-            root.extra-key(event)
+            reject
         }
         key-released(event) => {
             if !root.key-held || !(event.text == " " || event.text == Key.Return) {
