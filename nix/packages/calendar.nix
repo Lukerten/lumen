@@ -8,11 +8,11 @@
   ];
 in
   pkgs.rustPlatform.buildRustPackage {
-    pname = "lumen-calendar";
+    pname = "calendar";
     version = "0.1.0";
     src = ../../tools;
     cargoLock.lockFile = ../../tools/Cargo.lock;
-    buildAndTestSubdir = "apps/lumen-calendar";
+    buildAndTestSubdir = "apps/calendar";
     nativeBuildInputs = [pkgs.pkg-config pkgs.copyDesktopItems];
     buildInputs = [pkgs.fontconfig pkgs.freetype] ++ runtimeLibraries;
     # The headless UI tests query elements, which needs Slint debug info; build.rs only
@@ -24,27 +24,27 @@ in
     '';
     desktopItems = [
       (pkgs.makeDesktopItem {
-        name = "lumen-calendar";
+        name = "calendar";
         desktopName = "Lumen Calendar";
         comment = "View and edit your calendars";
-        exec = "lumen-calendar";
+        exec = "calendar";
         icon = "x-office-calendar";
         categories = ["Office" "Calendar"];
         # Matches the Wayland app-id, so launchers group the window with this entry.
-        startupWMClass = "lumen-calendar";
+        startupWMClass = "calendar";
         singleMainWindow = true;
         actions.new-event = {
           name = "New event";
-          exec = "lumen-calendar --new";
+          exec = "calendar --new";
         };
       })
     ];
     postFixup = ''
-      patchelf --add-rpath ${pkgs.lib.makeLibraryPath runtimeLibraries} $out/bin/lumen-calendar
+      patchelf --add-rpath ${pkgs.lib.makeLibraryPath runtimeLibraries} $out/bin/calendar
     '';
     meta = {
       description = "Calendar app for Lumen";
-      mainProgram = "lumen-calendar";
+      mainProgram = "calendar";
       platforms = pkgs.lib.platforms.linux;
     };
   }

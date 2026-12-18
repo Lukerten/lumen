@@ -12,7 +12,7 @@ with lib; let
     lumen = pkgs.callPackage ../../../packages/lumen.nix {};
     calendard = pkgs.callPackage ../../../packages/calendard.nix {};
     calendarctl = pkgs.callPackage ../../../packages/calendarctl.nix {};
-    lumen-calendar = pkgs.callPackage ../../../packages/lumen-calendar.nix {};
+    calendar = pkgs.callPackage ../../../packages/calendar.nix {};
   };
   inherit ((import ../../../lib {inherit lib;})) pruneConfig;
 in {

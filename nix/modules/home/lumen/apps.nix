@@ -19,7 +19,7 @@ with lib; let
       default = {};
     };
 
-  calendarClass = "lumen-calendar";
+  calendarClass = "calendar";
   calendarWindowRules = {
     lua.window_rule = [
       {
@@ -44,7 +44,7 @@ in {
   options.programs.lumen.apps.calendar.hyprlandRules.enable = mkOption {
     type = types.bool;
     default = config.wayland.windowManager.hyprland.enable or false;
-    description = "Enable Hyprland window rules for lumen-calendar";
+    description = "Enable Hyprland window rules for calendar";
   };
 
   config = mkIf (config.programs.lumen.enable && calendar.hyprlandRules.enable) {

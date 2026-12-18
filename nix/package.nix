@@ -4,10 +4,10 @@
   ...
 }: let
   inherit (pkgs) lib makeWrapper symlinkJoin;
-  inherit (perSystem.self) calendard calendarctl lumen-calendar lumen;
+  inherit (perSystem.self) calendard calendarctl calendar lumen;
   # The services the shell and its user units call. Each is a separate derivation, so
   # rebuilding one only rebuilds that tool and this thin wrapper.
-  tools = [calendard calendarctl lumen-calendar];
+  tools = [calendard calendarctl calendar];
 in
   symlinkJoin {
     pname = "lumen-wrapped";

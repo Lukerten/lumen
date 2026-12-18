@@ -12,7 +12,7 @@
       package = perSystem.self.formatter;
     };
   };
-  # lumen-calendar (Slint): winit and FemtoVG dlopen these at runtime.
+  # calendar (Slint): winit and FemtoVG dlopen these at runtime.
   calendarRuntimeLibraries = [
     pkgs.wayland
     pkgs.libxkbcommon
