@@ -1,12 +1,8 @@
-//! Duration wording and spans shared by the calendar app, the shell and `calendarctl`.
-
 use jiff::{Unit, civil::DateTime};
 
 const MINUTES_PER_HOUR: i64 = 60;
 const MINUTES_PER_DAY: i64 = 24 * MINUTES_PER_HOUR;
 
-/// Whole minutes from `start` to `end`, negative when `end` is earlier; 0 when they cannot be
-/// compared.
 pub fn minutes_between(start: DateTime, end: DateTime) -> i64 {
     start
         .until(end)
@@ -14,7 +10,6 @@ pub fn minutes_between(start: DateTime, end: DateTime) -> i64 {
         .map_or(0, |minutes| minutes.round() as i64)
 }
 
-/// "45 min", "1 h", "1 h 30 min", "2 d 3 h"; units with a zero count are dropped.
 pub fn format_minutes(minutes: i64) -> String {
     let parts = [
         (minutes / MINUTES_PER_DAY, "d"),

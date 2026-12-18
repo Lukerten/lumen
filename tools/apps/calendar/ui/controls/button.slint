@@ -1,9 +1,6 @@
 import { Theme } from "../theme.slint";
 import { Motion, Pressable } from "pressable.slint";
 
-// Themed push button. `tone`: "neutral" | "primary" | "danger" | "selected" | "quiet"
-// (text-only until hovered);
-// `primary: true` is shorthand for the "primary" tone.
 export component Button inherits Pressable {
     in property <string> text;
     in property <string> tone: "neutral";

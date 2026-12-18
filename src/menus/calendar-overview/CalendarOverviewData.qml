@@ -13,8 +13,6 @@ QtObject {
     property bool inFlight: false
     property bool refreshQueued: false
 
-    // A Process cannot be restarted without its old exit racing the new run,
-    // so refreshes requested mid-flight are queued until the current one commits.
     function refresh() {
         if (inFlight) {
             refreshQueued = true;

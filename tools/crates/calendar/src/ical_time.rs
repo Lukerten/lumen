@@ -1,9 +1,3 @@
-//! The one place iCalendar date and date-time values are parsed, formatted and measured.
-//!
-//! A value's kind comes from its shape (all-day date, floating, UTC or zoned), never from
-//! its length or punctuation. Arithmetic goes through jiff; floating times are measured as
-//! if they were UTC, which keeps their wall-clock arithmetic exact without any zone.
-
 use std::borrow::Cow;
 
 use ical::value::duration::IcalDuration;
@@ -11,7 +5,6 @@ use jiff::{Span, Timestamp, Unit, civil, tz::TimeZone};
 
 use crate::{CalendarError, Date};
 
-/// What a property's value is, without the instant itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Shape {
     Date,
@@ -20,7 +13,6 @@ pub(crate) enum Shape {
     Zoned(String),
 }
 
-/// One DTSTART or DTEND value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum IcalTime {
     Date(civil::Date),
@@ -29,7 +21,6 @@ pub(crate) enum IcalTime {
     Zoned(civil::DateTime, String),
 }
 
-/// The distance between two times of the same shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Length {
     Days(i64),
@@ -39,7 +30,6 @@ pub(crate) enum Length {
 const DATE_FORMAT: &str = "%Y%m%d";
 const LOCAL_FORMAT: &str = "%Y%m%dT%H%M%S";
 
-/// The system zone's IANA identifier, used for floating input that becomes zoned.
 pub(crate) fn system_zone() -> Result<String, CalendarError> {
     let zone = TimeZone::try_system()
         .map_err(|error| CalendarError::Invalid(format!("system timezone unavailable: {error}")))?;
@@ -48,7 +38,6 @@ pub(crate) fn system_zone() -> Result<String, CalendarError> {
         .ok_or_else(|| CalendarError::Invalid("system timezone has no IANA identifier".into()))
 }
 
-/// Reads a stored property value; `tzid` is the TZID parameter, if any.
 pub(crate) fn from_property(value: &str, tzid: Option<&str>) -> Result<IcalTime, CalendarError> {
     if let Some(utc) = value.strip_suffix('Z') {
         let local = civil::DateTime::strptime(LOCAL_FORMAT, utc).map_err(invalid_value(value))?;
@@ -71,7 +60,6 @@ pub(crate) fn from_property(value: &str, tzid: Option<&str>) -> Result<IcalTime,
         .map_err(invalid_value(value))
 }
 
-/// Reads user input (`YYYY-MM-DD` or `YYYY-MM-DDTHH:MM[:SS][Z]`) in the given shape.
 pub(crate) fn parse_input(value: &str, shape: &Shape) -> Result<IcalTime, CalendarError> {
     match shape {
         Shape::Date => {
@@ -95,7 +83,6 @@ pub(crate) fn parse_input(value: &str, shape: &Shape) -> Result<IcalTime, Calend
     }
 }
 
-/// Reads a stored `DURATION` value in seconds; only positive lengths are meaningful.
 pub(crate) fn duration_seconds(value: &str) -> Result<i64, CalendarError> {
     let seconds = IcalDuration(Cow::Borrowed(value))
         .seconds()
@@ -108,7 +95,6 @@ pub(crate) fn duration_seconds(value: &str) -> Result<i64, CalendarError> {
     Ok(seconds)
 }
 
-/// The date at the start of a `YYYYMMDD` or `YYYYMMDDTHHMMSS` recurrence slot or value.
 pub(crate) fn date_prefix(value: &str) -> Result<civil::Date, CalendarError> {
     let prefix = value
         .get(..8)
@@ -116,7 +102,6 @@ pub(crate) fn date_prefix(value: &str) -> Result<civil::Date, CalendarError> {
     civil::Date::strptime(DATE_FORMAT, prefix).map_err(invalid_value(value))
 }
 
-/// Whole days from `start` to `end`, negative when `end` is earlier.
 pub(crate) fn days_between(start: civil::Date, end: civil::Date) -> Result<i64, CalendarError> {
     let span = start
         .until((Unit::Day, end))
@@ -134,7 +119,6 @@ impl IcalTime {
         }
     }
 
-    /// The calendar date the value falls on in its own zone (UTC for `Utc`).
     pub(crate) fn local_date(&self) -> civil::Date {
         match self {
             Self::Date(date) => *date,
@@ -143,7 +127,6 @@ impl IcalTime {
         }
     }
 
-    /// The TZID parameter this value needs, if any.
     pub(crate) fn tzid(&self) -> Option<&str> {
         match self {
             Self::Zoned(_, zone) => Some(zone),
@@ -151,7 +134,6 @@ impl IcalTime {
         }
     }
 
-    /// The compact iCalendar form of the value, without parameters.
     pub(crate) fn to_value(&self) -> String {
         match self {
             Self::Date(date) => date.strftime(DATE_FORMAT).to_string(),
@@ -168,7 +150,6 @@ impl IcalTime {
         }
     }
 
-    /// The instant a timed value denotes. Floating times are read as UTC.
     pub(crate) fn instant(&self) -> Result<Timestamp, CalendarError> {
         match self {
             Self::Date(_) => Err(CalendarError::Invalid(
@@ -190,7 +171,6 @@ impl IcalTime {
         }
     }
 
-    /// Distance from `self` to `end`; both must have the same shape.
     pub(crate) fn length_to(&self, end: &IcalTime) -> Result<Length, CalendarError> {
         match (self, end) {
             (Self::Date(start), Self::Date(end)) => Ok(Length::Days(days_between(*start, *end)?)),
@@ -203,7 +183,6 @@ impl IcalTime {
         }
     }
 
-    /// This value moved by `length`, keeping its shape.
     pub(crate) fn shifted(&self, length: Length) -> Result<IcalTime, CalendarError> {
         match (self, length) {
             (Self::Date(date), Length::Days(days)) => Ok(Self::Date(add_days(*date, days)?)),
@@ -229,7 +208,6 @@ impl IcalTime {
         }
     }
 
-    /// Moves the calendar date by `days`, keeping the time of day and any UTC marker.
     pub(crate) fn shift_days(&self, days: i64) -> Result<IcalTime, CalendarError> {
         match self {
             Self::Date(_) => self.shifted(Length::Days(days)),
@@ -242,7 +220,6 @@ impl IcalTime {
     }
 }
 
-/// Converts user input into the local date-time it names.
 fn parse_local_input(value: &str) -> Result<civil::DateTime, CalendarError> {
     let normalized = if value.len() == 16 {
         format!("{value}:00")
@@ -252,7 +229,6 @@ fn parse_local_input(value: &str) -> Result<civil::DateTime, CalendarError> {
     normalized.parse().map_err(invalid_input(value))
 }
 
-/// Converts a date-time to an instant, reading it as UTC.
 fn local_instant(local: civil::DateTime) -> Result<Timestamp, CalendarError> {
     local
         .to_zoned_datetime(TimeZone::UTC)
@@ -359,17 +335,14 @@ mod tests {
 
     #[test]
     fn zoned_time_keeps_wall_clock_across_spring_forward() {
-        // 2026-03-08 is the New York spring-forward day.
         let start = zoned("20260307T120000", "America/New_York");
         assert_eq!(start.shift_days(1).unwrap().to_value(), "20260308T120000");
     }
 
     #[test]
     fn zoned_length_is_elapsed_time_across_fall_back() {
-        // 2026-11-01 is the New York fall-back day: 01:00-02:00 happens twice.
         let start = zoned("20261101T000000", "America/New_York");
         let end = zoned("20261101T030000", "America/New_York");
-        // Midnight to 03:00 is four elapsed hours, not three wall-clock hours.
         assert_eq!(start.length_to(&end).unwrap(), Length::Seconds(4 * 3_600));
         assert_eq!(
             start
@@ -382,7 +355,6 @@ mod tests {
 
     #[test]
     fn zoned_length_survives_spring_forward() {
-        // Two hours of elapsed time from 01:30 across the 02:00 gap end at 04:30 local.
         let start = zoned("20260308T013000", "America/New_York");
         let shifted = start.shifted(Length::Seconds(2 * 3_600)).unwrap();
         assert_eq!(shifted.to_value(), "20260308T043000");

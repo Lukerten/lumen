@@ -1,12 +1,10 @@
 import { Theme } from "../theme.slint";
 import { FieldMetrics, FieldSurface } from "field-surface.slint";
 
-// Single-line themed text input with placeholder.
 export component TextField inherits FieldSurface {
     in property <string> placeholder;
     in-out property <string> text <=> input.text;
     callback accepted(string);
-    // The user changed the text.
     callback edited(string);
 
     height: FieldMetrics.height;

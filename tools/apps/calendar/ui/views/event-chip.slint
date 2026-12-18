@@ -3,7 +3,6 @@ import { Workspace } from "../workspace.slint";
 import { EventUi } from "../types.slint";
 import { Pressable } from "../controls/pressable.slint";
 
-// Compact event row: calendar-colored dot and elided title.
 export component EventChip inherits Pressable {
     in property <EventUi> event;
 
@@ -36,9 +35,6 @@ export component EventChip inherits Pressable {
     }
 }
 
-// Calendar-tinted bar for an event covering several columns (multi-day and all-day events).
-// Ends are rounded only where the event really starts or ends; a segment that continues
-// into the previous/next week row keeps a square edge there.
 export component EventBar inherits Pressable {
     in property <EventUi> event;
     in property <bool> continues-before;

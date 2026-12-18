@@ -1,8 +1,3 @@
-//! Renders controller state into the `Workspace` global, one section per input.
-//!
-//! Every list property is backed by one long-lived `VecModel`, attached once and updated
-//! in place, so repeaters keep their delegates (and focus) across updates.
-
 use std::rc::Rc;
 
 use slint::{Model, ModelRc, VecModel};
@@ -30,11 +25,9 @@ pub struct Renderer {
     agenda: Rc<VecModel<EventUi>>,
 }
 
-/// Inputs shared by the sections rendered in one pass.
 struct Frame<'a> {
     workspace: &'a Workspace,
     colors: CalendarColors<'a>,
-    /// UI form of `workspace.events()`, index for index; empty when no section needs it.
     events: Vec<EventUi>,
 }
 
@@ -194,7 +187,6 @@ fn render_panel(global: &WorkspaceGlobal, frame: &Frame) {
     global.set_selected_event(selected_event.unwrap_or_default());
 }
 
-/// Rewrites only the rows that differ, so unchanged rows keep their delegates.
 fn update_rows_in_place<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
     let kept = model.row_count().min(rows.len());
     for (index, row) in rows.iter().enumerate().take(kept) {

@@ -3,20 +3,16 @@ import { Workspace } from "../workspace.slint";
 import { CalendarUi } from "../types.slint";
 import { Pressable } from "../controls/pressable.slint";
 
-// "⠿" handle: drag vertically to reorder, or focus it and press Up/Down.
 component ReorderGrip inherits Rectangle {
     in property <string> calendar-name;
-    // True while the pointer is over the row; the grip stays faint otherwise.
     in property <bool> row-hovered;
-    // Pointer offset since press once the drag started; reported continuously.
-    callback drag-moved(length /* dy */);
+    callback drag-moved(length);
     callback drag-finished();
     callback drag-cancelled();
-    callback step(int /* -1 up, +1 down */);
+    callback step(int);
     callback focus-lost();
     property <bool> dragging;
     property <bool> keyboard-focused;
-    // Distance the pointer travels before a press becomes a reorder drag.
     property <length> drag-threshold: Theme.em * 0.4;
 
     accessible-role: button;
@@ -37,7 +33,6 @@ component ReorderGrip inherits Rectangle {
         vertical-alignment: center;
     }
 
-    // Focuses the grip for keyboard reorder, showing the keyboard focus ring.
     public function take-focus() {
         focus.focus();
         root.keyboard-focused = true;
@@ -86,7 +81,6 @@ component ReorderGrip inherits Rectangle {
     }
 }
 
-// Pill switch showing and flipping the calendar's visibility.
 component VisibilitySwitch inherits Pressable {
     in property <bool> on;
 
@@ -110,7 +104,6 @@ component VisibilitySwitch inherits Pressable {
     }
 }
 
-// One swatch of the color popup; the current slot carries a check mark.
 component ColorSwatch inherits Pressable {
     in property <color> swatch;
     in property <bool> current;
@@ -139,8 +132,6 @@ component ColorSwatch inherits Pressable {
     }
 }
 
-// Calendar-colored dot (sized like the event dots) in a larger hit area; opens the Base16
-// slot picker.
 component ColorButton inherits Pressable {
     in property <CalendarUi> calendar;
     property <int> columns: 4;
@@ -189,19 +180,15 @@ component ColorButton inherits Pressable {
     }
 }
 
-// Calendar row: grip, visibility switch, name, color button.
-// Clicking anywhere else on the row also toggles visibility.
 export component CalendarRow inherits Rectangle {
     in property <CalendarUi> calendar;
-    // Drag feedback owned by the list: this row is dragged / is the drop target above or below.
     in property <bool> is-dragged;
     in property <bool> drop-above;
     in property <bool> drop-below;
-    callback drag-moved(length /* dy */);
+    callback drag-moved(length);
     callback drag-finished();
     callback drag-cancelled();
-    callback step(int /* direction */);
-    // Set on the row now showing the calendar just moved by keyboard, so focus follows it.
+    callback step(int);
     in property <bool> receives-moved-focus;
     callback grip-focus-lost();
 

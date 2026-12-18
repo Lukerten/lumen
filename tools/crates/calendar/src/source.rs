@@ -38,7 +38,6 @@ pub(crate) fn property_text<'a>(component: &'a IcalComponent<'_>, name: &str) ->
         })
 }
 
-/// The TZID parameter of DTSTART, if the event is written in a named zone.
 pub(crate) fn timezone_id(component: &IcalComponent<'_>) -> Option<String> {
     let start = component
         .props
@@ -50,7 +49,6 @@ pub(crate) fn timezone_id(component: &IcalComponent<'_>) -> Option<String> {
     })
 }
 
-/// The wall-clock time of an instant in `zone`, or in UTC when there is no zone.
 pub(crate) fn local_datetime(seconds: i64, zone: Option<&IcalTz>) -> IcalRecurDateTime {
     zone.map_or_else(
         || IcalRecurDateTime::from_seconds(seconds),

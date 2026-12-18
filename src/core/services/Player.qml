@@ -6,7 +6,6 @@ import Quickshell.Services.Mpris
 QtObject {
     id: root
 
-    // Which player the user picked by cycling; empty means "let the service choose".
     property string selectedKey: ""
 
     readonly property var players: root.uniquePlayers(root.realPlayers(Mpris.players.values))
@@ -17,7 +16,6 @@ QtObject {
         return String(player.desktopEntry || player.identity || player.dbusName).toLowerCase();
     }
 
-    // playerctld re-publishes the players it controls; the real ones are listed already.
     function realPlayers(players): var {
         return players.filter(player => !String(player.dbusName).includes("playerctld"));
     }

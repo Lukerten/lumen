@@ -48,8 +48,6 @@ Item {
         id: popup
 
         visible: root.shown && root.anchorItem !== null
-        // The anchor sits centred in the bar, so the bar's bottom edge is half the bar height
-        // below its centre. Anchoring there opens the popup under the bar, not inside it.
         anchor.item: root.anchorItem
         anchor.rect: Qt.rect(0, (Config.barHeight + (root.anchorItem ? root.anchorItem.height : 0)) / 2, 0, 0)
         anchor.edges: Edges.Top | Edges.Left
@@ -60,7 +58,6 @@ Item {
         implicitWidth: root.menuWidth
         implicitHeight: panel.implicitHeight
 
-        // Any hide that Quickshell makes (outside click, compositor dismissal) also closes the state.
         onVisibleChanged: {
             if (visible)
                 entrance.restart();
@@ -139,7 +136,6 @@ Item {
         }
     }
 
-    // One level of menu. A folder's children are rendered by the same component one level deeper.
     Component {
         id: entriesComponent
 
@@ -243,8 +239,6 @@ Item {
                         }
                     }
 
-                    // Children stay loaded so their height can be measured; the clipped folder
-                    // animates between none and all of it. Its guide runs under the parent's icon.
                     Item {
                         id: folder
 

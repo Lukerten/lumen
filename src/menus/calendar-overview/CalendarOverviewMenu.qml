@@ -62,7 +62,6 @@ Menu {
         return Theme.palette[event.color_slot] ?? root.menuAccentColor;
     }
 
-    // The countdown ticks every minute, so it is formatted here; the wording matches the crate's `format_minutes`.
     function formatDuration(minutes) {
         const days = Math.floor(minutes / 1440);
         const hours = Math.floor(minutes % 1440 / 60);

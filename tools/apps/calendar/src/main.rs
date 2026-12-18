@@ -82,7 +82,6 @@ impl Args {
         Request::Show { date }
     }
 
-    /// Benchmarks and smoke tests run beside a user's window instead of forwarding to it.
     fn is_single_instance(&self) -> bool {
         self.bench.is_none() && !self.exit_after_frame
     }

@@ -1,10 +1,11 @@
 use std::{
+    collections::BTreeSet,
     fs,
     path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use calendar::{load_calendars, reminders_until};
+use calendar::{ReminderSchedule, load_calendars, reminders_until};
 
 #[test]
 fn reminder_query_uses_fallback_alarm_and_calendar_visibility() {
@@ -139,6 +140,43 @@ fn all_day_fallback_is_scheduled_on_the_event_date() {
     assert_eq!(result.reminders[0].time_context, "2026-12-15");
     let window = event_date - 24 * 3600..event_date + 24 * 3600;
     assert!(window.contains(&result.reminders[0].scheduled_at));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn reminder_schedule_owns_file_index_updates_and_expiration() {
+    let root = temp_directory();
+    let calendar = root.join("work");
+    fs::create_dir_all(&calendar).unwrap();
+    let path = calendar.join("events.ics");
+    let start = ical::recur::IcalRecurDateTime::parse("20261215T120000Z")
+        .unwrap()
+        .seconds();
+    let event = |title: &str| {
+        format!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:schedule-test\r\nDTSTART:20261215T120000Z\r\nDTEND:20261215T130000Z\r\nSUMMARY:{title}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
+    };
+    fs::write(&path, event("Before")).unwrap();
+
+    let (mut schedule, warnings) =
+        ReminderSchedule::load(&root, &root.join("config.yaml"), start - 7200).unwrap();
+    assert!(warnings.is_empty());
+    assert_eq!(schedule.reminders().count(), 1);
+
+    fs::write(&path, event("After")).unwrap();
+    let (rescan, warnings) = schedule.apply_changes(
+        BTreeSet::from([path]),
+        &root,
+        &root.join("config.yaml"),
+        start - 7200,
+    );
+    assert!(!rescan);
+    assert!(warnings.is_empty());
+    assert_eq!(schedule.reminders().next().unwrap().title, "After");
+    schedule.retain_after(start);
+    assert_eq!(schedule.reminders().count(), 0);
+
     fs::remove_dir_all(root).unwrap();
 }
 

@@ -1,6 +1,3 @@
-//! Workspace controller: owns navigation state and the data loaded for the
-//! visible period, and turns user intents into backend calls.
-
 mod calendars;
 mod editor;
 
@@ -17,10 +14,8 @@ pub struct Workspace {
     state: WorkspaceState,
     calendars: Vec<CalendarEntry>,
     events: Vec<Occurrence>,
-    /// Bumped whenever a reload yields different calendars / events.
     calendars_revision: u64,
     events_revision: u64,
-    /// Keyed by the event they were loaded for, so they never outlive its selection.
     details: Option<(EventKey, EventDetails)>,
     status: String,
     error: String,
@@ -81,7 +76,6 @@ impl Workspace {
         &self.error
     }
 
-    /// Applies a pure state transition and reloads if the visible period changed.
     pub fn navigate(&mut self, transition: impl FnOnce(WorkspaceState) -> WorkspaceState) {
         let before = self.state.period();
         self.state = transition(self.state.clone());
@@ -119,14 +113,22 @@ impl Workspace {
         }
     }
 
-    /// Runs a command; on success returns to the agenda and reloads.
     pub fn perform(&mut self, action: Result<CalendarAction, ActionError>) {
-        let success = success_message(action.as_ref().ok());
-        match action.and_then(|action| self.backend.apply(action)) {
+        let action = match action {
+            Ok(action) => action,
+            Err(error) => {
+                self.fail(error);
+                return;
+            }
+        };
+        let success = success_message(Some(&action));
+        match self.backend.apply(action) {
             Ok(()) => {
                 self.navigate(WorkspaceState::close_panel);
                 self.reload();
-                self.status = success.into();
+                if self.error.is_empty() {
+                    self.status = success.into();
+                }
             }
             Err(error) => self.fail(error),
         }

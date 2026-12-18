@@ -3,8 +3,6 @@ import { Workspace } from "../workspace.slint";
 import { AgendaCard } from "agenda-card.slint";
 import { ScrollList } from "scroll-list.slint";
 
-// Agenda of the selected day: day summary,
-// scrollable event cards, empty state. "Today" and "+ New" live in the window header.
 export component AgendaPanel inherits Rectangle {
     VerticalLayout {
         spacing: Theme.em * 0.65;
@@ -27,7 +25,6 @@ export component AgendaPanel inherits Rectangle {
             }
         }
 
-        // Takes all height left by the summary; the list scrolls inside it.
         list-area := Rectangle {
             vertical-stretch: 1;
 

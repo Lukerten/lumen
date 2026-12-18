@@ -5,8 +5,6 @@ import { Motion, Pressable } from "controls/pressable.slint";
 import { Button } from "controls/button.slint";
 import { SegmentedTrack } from "controls/toggles.slint";
 
-// Period title and navigation (header), view toggle and "New event" (sidebar controls).
-
 component IconButton inherits Pressable {
     in property <string> glyph;
 
@@ -26,8 +24,6 @@ component IconButton inherits Pressable {
     }
 }
 
-// Main column header: period title (plus status/error feedback when there is any) and
-// period navigation, right-aligned with the grid.
 export component Header inherits HorizontalLayout {
     spacing: Theme.em * 0.75;
     height: Theme.em * 3;
@@ -61,8 +57,6 @@ export component Header inherits HorizontalLayout {
     }
 }
 
-// Top row of the sidebar: view switch left, "New event" right; stacked when the sidebar is
-// too narrow to fit both without truncating.
 export component SidebarControls inherits Rectangle {
     property <length> gap: Theme.em * 0.5;
     property <length> row-height: Theme.em * 2.2;

@@ -175,7 +175,6 @@ pub(super) fn event_uid(event: &IcalCst<'_>) -> Option<String> {
     property_value(event, "UID")
 }
 
-/// Reads a DATE, DATE-TIME or zoned DATE-TIME property. Missing properties give `None`.
 pub(super) fn time_property(
     event: &IcalCst<'_>,
     name: &str,
@@ -188,7 +187,6 @@ pub(super) fn time_property(
     from_property(&value, tzid.as_deref()).map(Some)
 }
 
-/// Writes a time property with the parameters its shape needs.
 pub(super) fn set_time_property(
     event: &mut IcalCst<'_>,
     name: &str,

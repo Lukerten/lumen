@@ -1,8 +1,3 @@
-//! Lays out the month grid: multi-day occurrences become one bar per week row, single-day
-//! occurrences fill the remaining slots of their day, and whatever does not fit is counted
-//! as the day's "+N" overflow. Each cell shows at most `VISIBLE_LANES` rows, so the UI cost
-//! stays constant however busy a day is.
-
 use jiff::civil::Date;
 
 use crate::{
@@ -12,16 +7,13 @@ use crate::{
     period::DAYS_PER_WEEK,
 };
 
-/// Event rows per day cell.
 pub const VISIBLE_LANES: usize = 2;
 
 pub struct MonthLayout {
     pub items: Vec<SpanItemUi>,
-    /// Hidden occurrences per grid day, in grid order.
     pub overflow: Vec<i32>,
 }
 
-/// Days an occurrence touches, as offsets from the first grid day (unclipped).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct DaySpan {
     occurrence: usize,
@@ -35,7 +27,6 @@ impl DaySpan {
     }
 }
 
-/// `events[i]` must be the UI form of `occurrences[i]`, which are sorted by start.
 pub fn layout(
     first_day: Date,
     day_count: usize,
@@ -78,7 +69,6 @@ fn day_spans(first_day: Date, occurrences: &[Occurrence], day_count: i32) -> Vec
         .collect()
 }
 
-/// A bar's part inside one week row, in row columns `[start, end)`.
 struct Segment {
     span: DaySpan,
     start: i32,
@@ -152,7 +142,6 @@ fn place_chip(grid: &mut Grid, span: DaySpan, events: &[EventUi]) -> Option<Span
     })
 }
 
-/// Which lanes of each day are taken, and how many occurrences each day had to hide.
 struct Grid {
     occupied: Vec<[bool; VISIBLE_LANES]>,
     hidden: Vec<i32>,
@@ -212,7 +201,6 @@ mod tests {
         }
     }
 
-    /// Grid of two weeks from Monday 2026-12-07.
     fn run(occurrences: &[Occurrence]) -> MonthLayout {
         let events: Vec<EventUi> = occurrences
             .iter()

@@ -1,6 +1,3 @@
-//! Calendar mutations as commands, applied through the domain crate.
-//! Mirrors how `calendarctl` drives the same functions (see apps/calendarctl/src/cli.rs).
-
 use std::fmt;
 
 use calendar::{
@@ -15,7 +12,6 @@ use crate::{
 
 const UID_DOMAIN: &str = "lumen";
 
-/// A message suitable for showing to the user.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ActionError(pub String);
 
@@ -48,7 +44,6 @@ fn gui_error(error: &CalendarError) -> String {
     }
 }
 
-/// The occurrence a mutation targets.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EventRef {
     pub calendar_id: String,
@@ -58,13 +53,11 @@ pub struct EventRef {
 }
 
 impl EventRef {
-    /// The calendar a recurring series lives in; `None` for single events.
     pub fn series_calendar(&self) -> Option<&str> {
         self.recurring.then_some(self.calendar_id.as_str())
     }
 }
 
-/// Full set of user-editable values of an event, validated by `draft::validate`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EventValues {
     pub calendar_id: String,
@@ -76,7 +69,6 @@ pub struct EventValues {
     pub location: Option<String>,
 }
 
-/// Editor changes to an existing event; `original` is what the editor started from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EventEdit {
     pub event: EventRef,
@@ -174,11 +166,20 @@ fn edit(paths: &CalendarPaths, request: &EventEdit) -> Result<(), ActionError> {
     check_series_calendar(event.series_calendar(), &changes.calendar_id, scope)?;
     let (recurrence_scope, recurrence_id) = resolve_scope(event, scope)?;
     let changes_calendar = original.calendar_id != changes.calendar_id;
-    let patch = if changes_calendar {
-        text_patch(original, changes)
-    } else {
-        schedule_patch(original, changes, text_patch(original, changes))
-    };
+    let patch = schedule_patch(original, changes, text_patch(original, changes));
+    if changes_calendar {
+        return move_event(
+            &paths.root,
+            &event.calendar_id,
+            Some(&changes.calendar_id),
+            &event.uid,
+            recurrence_id,
+            recurrence_scope,
+            &patch,
+        )
+        .map(drop)
+        .map_err(failed("Could not edit and move event"));
+    }
     if !is_empty(&patch) {
         edit_event(
             &paths.root,
@@ -190,17 +191,7 @@ fn edit(paths: &CalendarPaths, request: &EventEdit) -> Result<(), ActionError> {
         )
         .map_err(failed("Could not edit event"))?;
     }
-    if !changes_calendar {
-        return Ok(());
-    }
-    relocate(
-        paths,
-        event,
-        &changes.calendar_id,
-        &changes.start,
-        &changes.end,
-        scope,
-    )
+    Ok(())
 }
 
 fn relocate(
@@ -214,6 +205,11 @@ fn relocate(
     check_series_calendar(event.series_calendar(), target_calendar_id, scope)?;
     let (recurrence_scope, recurrence_id) = resolve_scope(event, scope)?;
     let target = (target_calendar_id != event.calendar_id).then_some(target_calendar_id);
+    let patch = EventPatch {
+        start: Some(start.to_owned()),
+        end: Some(end.to_owned()),
+        ..EventPatch::default()
+    };
     move_event(
         &paths.root,
         &event.calendar_id,
@@ -221,8 +217,7 @@ fn relocate(
         &event.uid,
         recurrence_id,
         recurrence_scope,
-        start,
-        Some(end),
+        &patch,
     )
     .map(drop)
     .map_err(failed("Could not move event"))
@@ -254,8 +249,6 @@ fn set_preferences(
         .map_err(failed("Could not update calendar"))
 }
 
-/// Non-recurring events ignore the scope; recurring ones need one, and partial
-/// scopes need the occurrence's recurrence id.
 fn resolve_scope(
     event: &EventRef,
     scope: Option<RecurrenceScope>,
@@ -291,8 +284,6 @@ fn text_patch(original: &EventValues, changes: &EventValues) -> EventPatch {
     }
 }
 
-/// Adds the new start and end when either changed; the domain crate requires
-/// a start whenever an end is patched, so both always travel together.
 fn schedule_patch(original: &EventValues, changes: &EventValues, patch: EventPatch) -> EventPatch {
     if original.start == changes.start && original.end == changes.end {
         return patch;

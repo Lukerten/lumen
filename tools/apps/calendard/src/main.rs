@@ -5,10 +5,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use calendar::{
-    Calendar, CalendarPaths, Reminder, ReminderId, collect_direct_ics_files, file_reminders,
-    load_calendars,
-};
+use calendar::{CalendarPaths, Reminder, ReminderId, ReminderSchedule};
 use watcher::{Change, FileWatcher, WatchPath};
 
 const DAY: i64 = 86_400;
@@ -52,10 +49,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             from = now;
         }
         delivered.retain(|_, time| *time >= from);
-        schedule.files.retain(|_, items| {
-            items.retain(|r| r.scheduled_at > now);
-            !items.is_empty()
-        });
+        schedule.retain_after(now);
         let wait = Duration::from_secs((next - now_seconds()?).max(0) as u64);
         let wait = if schedule.stale {
             wait.min(RELOAD_RETRY)
@@ -77,48 +71,79 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
-/// Delivers reminders that are due and returns the earliest pending wake-up time.
 fn deliver_due(schedule: &Schedule, now: i64, delivered: &mut BTreeMap<ReminderId, i64>) -> i64 {
     let mut next = schedule.until;
-    for reminder in schedule.files.values().flatten() {
+    for reminder in schedule.reminders() {
         if reminder.scheduled_at > now {
             next = next.min(reminder.scheduled_at);
-        } else if delivered
-            .insert(reminder.id.clone(), reminder.scheduled_at)
-            .is_none()
-            && let Err(error) = notify(reminder)
-        {
-            eprintln!(
-                "calendard: could not show reminder {:?}: {error}",
-                reminder.title
-            );
+        } else if !deliver_once(reminder, delivered, notify) {
+            next = next.min(now.saturating_add(RELOAD_RETRY.as_secs() as i64));
         }
     }
     next
 }
 
+fn deliver_once<E: std::fmt::Display>(
+    reminder: &Reminder,
+    delivered: &mut BTreeMap<ReminderId, i64>,
+    show: impl FnOnce(&Reminder) -> Result<(), E>,
+) -> bool {
+    if delivered.contains_key(&reminder.id) {
+        return true;
+    }
+    match record_delivery(
+        reminder.id.clone(),
+        reminder.scheduled_at,
+        delivered,
+        || show(reminder),
+    ) {
+        Ok(()) => true,
+        Err(error) => {
+            eprintln!(
+                "calendard: could not show reminder {:?}: {error}",
+                reminder.title
+            );
+            false
+        }
+    }
+}
+
+fn record_delivery<E, I: Ord>(
+    id: I,
+    scheduled_at: i64,
+    delivered: &mut BTreeMap<I, i64>,
+    show: impl FnOnce() -> Result<(), E>,
+) -> Result<(), E> {
+    show()?;
+    delivered.insert(id, scheduled_at);
+    Ok(())
+}
+
 struct Schedule {
-    calendars: Vec<Calendar>,
-    files: BTreeMap<PathBuf, Vec<Reminder>>,
+    current: Option<ReminderSchedule>,
     until: i64,
-    /// Set when changes could not be applied; the next wake-up does a full reload.
     stale: bool,
 }
 
 impl Schedule {
     fn stale(from: i64) -> Self {
         Self {
-            calendars: Vec::new(),
-            files: BTreeMap::new(),
+            current: None,
             until: from + DAY,
             stale: true,
         }
     }
 
-    /// Replaces the schedule, or keeps the current one marked stale when loading fails.
     fn reload(&mut self, root: &Path, settings: &Path, from: i64) {
-        match Self::load(root, settings, from) {
-            Ok(schedule) => *self = schedule,
+        match ReminderSchedule::load(root, settings, from) {
+            Ok((schedule, warnings)) => {
+                for warning in warnings {
+                    eprintln!("calendard: warning: {warning}");
+                }
+                self.until = schedule.until();
+                self.current = Some(schedule);
+                self.stale = false;
+            }
             Err(error) => {
                 eprintln!("calendard: could not load calendars, retrying: {error}");
                 self.stale = true;
@@ -126,76 +151,26 @@ impl Schedule {
         }
     }
 
-    fn load(root: &Path, settings: &Path, from: i64) -> std::io::Result<Self> {
-        let discovery = load_calendars(root, settings)?;
-        for warning in discovery.warnings {
-            eprintln!("calendard: warning: {warning}");
-        }
-        let until = from + DAY;
-        let mut files = BTreeMap::new();
-        for calendar in discovery.calendars.iter().filter(|c| c.visible) {
-            for path in collect_direct_ics_files(calendar.path())? {
-                load_file(&mut files, calendar, path, from, until);
-            }
-        }
-        Ok(Self {
-            calendars: discovery.calendars,
-            files,
-            until,
-            stale: false,
-        })
+    fn reminders(&self) -> impl Iterator<Item = &Reminder> {
+        self.current.iter().flat_map(ReminderSchedule::reminders)
     }
 
-    /// Reloads single event files in place; anything else marks the schedule stale.
     fn apply_changes(&mut self, paths: BTreeSet<PathBuf>, root: &Path, settings: &Path, from: i64) {
-        for path in paths {
-            if path == settings
-                || Some(path.as_path()) == settings.parent()
-                || (path.starts_with(root)
-                    && (path == root
-                        || path.is_dir()
-                        || path.ends_with("displayname")
-                        || self.calendars.iter().any(|c| c.path().starts_with(&path))))
-            {
-                self.stale = true;
-                return;
+        if let Some(current) = &mut self.current {
+            let (stale, warnings) = current.apply_changes(paths, root, settings, from);
+            for warning in warnings {
+                eprintln!("calendard: warning: {warning}");
             }
-            if !path.starts_with(root)
-                || !path
-                    .extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case("ics"))
-            {
-                continue;
-            }
-            let Some(calendar) = self
-                .calendars
-                .iter()
-                .find(|c| Some(c.path()) == path.parent())
-            else {
-                self.stale = true;
-                return;
-            };
-            self.files.remove(&path);
-            if calendar.visible && path.symlink_metadata().is_ok_and(|m| m.is_file()) {
-                load_file(&mut self.files, calendar, path, from, self.until);
-            }
+            self.stale = stale;
+        } else {
+            self.stale = true;
         }
     }
-}
 
-fn load_file(
-    files: &mut BTreeMap<PathBuf, Vec<Reminder>>,
-    calendar: &Calendar,
-    path: PathBuf,
-    from: i64,
-    until: i64,
-) {
-    let result = file_reminders(calendar, &path, from, until);
-    for warning in result.warnings {
-        eprintln!("calendard: warning: {warning}");
-    }
-    if !result.reminders.is_empty() {
-        files.insert(path, result.reminders);
+    fn retain_after(&mut self, now: i64) {
+        if let Some(current) = &mut self.current {
+            current.retain_after(now);
+        }
     }
 }
 
@@ -253,4 +228,21 @@ fn notify(reminder: &Reminder) -> Result<(), notify_rust::error::Error> {
         ))
         .show()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::record_delivery;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn failed_notification_is_not_marked_delivered_and_can_retry() {
+        let mut delivered = BTreeMap::new();
+        let id = "work/event".to_owned();
+        assert!(record_delivery(id.clone(), 42, &mut delivered, || Err("unavailable")).is_err());
+        assert!(!delivered.contains_key(&id));
+
+        assert!(record_delivery(id.clone(), 42, &mut delivered, || Ok::<(), &str>(())).is_ok());
+        assert_eq!(delivered.get(&id), Some(&42));
+    }
 }

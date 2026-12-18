@@ -14,7 +14,7 @@ mod time;
 
 pub use self::add::add_event;
 
-use self::{cst::*, recurrence::*, time::*};
+use self::{cst::*, recurrence::*};
 
 use crate::{
     CalendarError,
@@ -31,10 +31,10 @@ pub enum RecurrenceScope {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum SelectedScope<'a> {
+enum SelectedScope {
     All,
-    Upcoming(&'a str),
-    Instance(&'a str),
+    Upcoming(OccurrenceId),
+    Instance(OccurrenceId),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -171,6 +171,7 @@ pub fn edit_event(
     let master_index = locate_master(&calendar, uid)?;
     let recurring = is_recurring_master(component_at(&calendar, master_index)?);
     let selected_scope = select_scope(recurring, recurrence_id, scope)?;
+    validate_scope_shape(&calendar, master_index, selected_scope)?;
 
     let (selected_index, required_timezone) = match selected_scope {
         SelectedScope::All => {
@@ -247,6 +248,7 @@ pub fn delete_event(
     let master_index = locate_master(&calendar, uid)?;
     let recurring = is_recurring_master(component_at(&calendar, master_index)?);
     let selected_scope = select_scope(recurring, recurrence_id, scope)?;
+    validate_scope_shape(&calendar, master_index, selected_scope)?;
 
     match selected_scope {
         SelectedScope::All => {
@@ -307,8 +309,7 @@ pub fn move_event(
     uid: &str,
     recurrence_id: Option<&str>,
     scope: Option<RecurrenceScope>,
-    new_start: &str,
-    new_end: Option<&str>,
+    patch: &EventPatch,
 ) -> Result<MutationResult, CalendarError> {
     let _lock = RootLock::acquire(root)?;
     let directory = calendar_path(root, calendar_id)?;
@@ -317,6 +318,7 @@ pub fn move_event(
     let master_index = locate_master(&calendar, uid)?;
     let recurring = is_recurring_master(component_at(&calendar, master_index)?);
     let selected_scope = select_scope(recurring, recurrence_id, scope)?;
+    validate_scope_shape(&calendar, master_index, selected_scope)?;
 
     let index = match selected_scope {
         SelectedScope::All => master_index,
@@ -346,7 +348,7 @@ pub fn move_event(
         }
     };
     if let Some((timezone_id, anchor)) =
-        move_component(component_at_mut(&mut calendar, index)?, new_start, new_end)?
+        apply_patch(component_at_mut(&mut calendar, index)?, patch)?
     {
         ensure_timezone(&mut calendar, &timezone_id, anchor)?;
     }
@@ -525,6 +527,20 @@ fn calendar_contains_uid(directory: &Path, uid: &str) -> Result<bool, CalendarEr
         }
     }
     Ok(false)
+}
+
+fn validate_scope_shape(
+    calendar: &IcalCst<'_>,
+    master_index: usize,
+    scope: SelectedScope,
+) -> Result<(), CalendarError> {
+    let occurrence = match scope {
+        SelectedScope::All => return Ok(()),
+        SelectedScope::Upcoming(id) | SelectedScope::Instance(id) => id,
+    };
+    let start = time_property(component_at(calendar, master_index)?, "DTSTART")?
+        .ok_or_else(|| CalendarError::Invalid("recurring event has no DTSTART".into()))?;
+    occurrence.validate_shape(&start)
 }
 
 fn ensure_timezone(

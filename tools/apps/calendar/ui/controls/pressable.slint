@@ -1,25 +1,17 @@
 import { Theme } from "../theme.slint";
 
-// Interaction timing shared by every clickable surface: 120ms color transitions and a
-// 0.97 press scale over 90ms.
 export global Motion {
     out property <duration> color-change: 120ms;
     out property <duration> press: 90ms;
     out property <float> pressed-scale: 0.97;
 }
 
-// Clickable surface shared by every control: pointer and keyboard (Space/Return, fired on
-// release) activation, hover/pressed state, press scale and a 1px accent ring shown only
-// for keyboard focus. Consumers either set `idle-background` / `hover-background` or bind
-// `background` themselves from `has-hover` / `is-pressed`, and place content as children.
 export component Pressable inherits Rectangle {
     in property <bool> enabled: true;
     in property <string> label;
     in property <color> idle-background: transparent;
     in property <color> hover-background: root.idle-background;
     in property <bool> focus-on-click: true;
-    // Ring drawn inside the surface's bounds so scroll areas never clip it; filled
-    // surfaces pick a color that contrasts with their fill.
     in property <color> focus-ring-color: Theme.color-accent;
     out property <bool> has-hover: touch.has-hover;
     out property <bool> is-pressed: touch.pressed || key-held;
@@ -28,7 +20,6 @@ export component Pressable inherits Rectangle {
     property <bool> keyboard-focused;
     callback clicked();
 
-    // Programmatic focus moves keyboard focus along a flow, so it shows the ring.
     public function grab-focus() {
         focus.focus();
         root.keyboard-focused = true;
@@ -48,8 +39,6 @@ export component Pressable inherits Rectangle {
 
     focus := FocusScope {
         enabled: root.enabled;
-        // Pointer focus is taken by `touch` below: a focus-on-click FocusScope would accept
-        // the first press itself, so the click would never reach the TouchArea.
         focus-on-click: false;
         focus-gained(reason) => {
             root.keyboard-focused = reason == FocusReason.tab-navigation;

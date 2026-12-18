@@ -1,13 +1,11 @@
 import { Theme } from "../theme.slint";
 import { FieldMetrics, FieldSurface } from "field-surface.slint";
 
-// Multi-line text input that grows from three to six lines, then clips.
 export component MultilineField inherits FieldSurface {
     in property <string> placeholder;
     in-out property <string> text <=> input.text;
     callback edited(string);
 
-    // Top inset puts the first line where a single-line field's text sits.
     property <length> inset: (FieldMetrics.height - placeholder.preferred-height) / 2;
 
     height: clamp(input.preferred-height + root.inset * 2, FieldMetrics.height * 1.6, Theme.em * 8);

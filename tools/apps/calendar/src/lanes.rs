@@ -1,7 +1,3 @@
-//! Greedy lane assignment for overlapping intervals: each interval takes the first lane that is free at its
-//! start; intervals that transitively overlap form a group sharing one lane count.
-
-/// Half-open `[start, end)` range in any unit (days, minutes).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Interval {
     pub start: i32,
@@ -11,12 +7,9 @@ pub struct Interval {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placement {
     pub lane: usize,
-    /// Lanes used by the overlap group this interval belongs to.
     pub lane_count: usize,
 }
 
-/// Placements in input order. Intervals must be sorted by start, longer ones first on ties,
-/// so long spans claim the upper lanes.
 pub fn assign_lanes(intervals: &[Interval]) -> Vec<Placement> {
     let mut placements = Vec::with_capacity(intervals.len());
     let mut lane_ends: Vec<i32> = Vec::new();

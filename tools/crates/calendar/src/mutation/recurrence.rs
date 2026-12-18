@@ -1,3 +1,4 @@
+use ical::recur::IcalRecurDateTime;
 use ical::tree::cst::{IcalCst, IcalItem};
 use jiff::Timestamp;
 
@@ -39,7 +40,7 @@ pub(super) fn locate_master(calendar: &IcalCst<'_>, uid: &str) -> Result<usize, 
 pub(super) fn find_exception(
     calendar: &IcalCst<'_>,
     uid: &str,
-    recurrence_id: &str,
+    recurrence_id: OccurrenceId,
 ) -> Option<usize> {
     calendar.items.iter().enumerate().find_map(|(index, item)| {
         let IcalItem::Component(component) = item else {
@@ -47,9 +48,65 @@ pub(super) fn find_exception(
         };
         (is_event(component)
             && event_uid(component).as_deref() == Some(uid)
-            && property_value(component, "RECURRENCE-ID").as_deref() == Some(recurrence_id))
+            && property_value(component, "RECURRENCE-ID")
+                .is_some_and(|value| recurrence_id.matches(&value)))
         .then_some(index)
     })
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct OccurrenceId {
+    value: IcalRecurDateTime,
+    date: bool,
+    utc: bool,
+}
+
+impl OccurrenceId {
+    fn parse(value: &str) -> Result<Self, CalendarError> {
+        let date = value.len() == 8;
+        let utc = value.ends_with(['Z', 'z']);
+        let parsed = IcalRecurDateTime::parse(value)
+            .map_err(|_| CalendarError::Invalid(format!("invalid recurrence ID {value:?}")))?;
+        Ok(Self {
+            value: parsed,
+            date,
+            utc,
+        })
+    }
+
+    fn text(self) -> String {
+        if self.date {
+            format!(
+                "{:04}{:02}{:02}",
+                self.value.year, self.value.month, self.value.day
+            )
+        } else {
+            format!(
+                "{:04}{:02}{:02}T{:02}{:02}{:02}{}",
+                self.value.year,
+                self.value.month,
+                self.value.day,
+                self.value.hour,
+                self.value.minute,
+                self.value.second,
+                if self.utc { "Z" } else { "" }
+            )
+        }
+    }
+
+    fn matches(self, value: &str) -> bool {
+        Self::parse(value).is_ok_and(|other| self == other)
+    }
+
+    pub(super) fn validate_shape(self, start: &IcalTime) -> Result<(), CalendarError> {
+        if self.date == matches!(start, IcalTime::Date(_)) {
+            Ok(())
+        } else {
+            Err(CalendarError::Invalid(
+                "recurrence ID does not match the event's date/time shape".into(),
+            ))
+        }
+    }
 }
 
 pub(super) fn has_range(event: &IcalCst<'_>) -> bool {
@@ -66,7 +123,7 @@ pub(super) fn select_scope(
     recurring: bool,
     recurrence_id: Option<&str>,
     scope: Option<RecurrenceScope>,
-) -> Result<SelectedScope<'_>, CalendarError> {
+) -> Result<SelectedScope, CalendarError> {
     if !recurring {
         if recurrence_id.is_some() || scope.is_some() {
             return Err(CalendarError::UnexpectedRecurrenceOptions);
@@ -78,10 +135,10 @@ pub(super) fn select_scope(
         (RecurrenceScope::All, None) => Ok(SelectedScope::All),
         (RecurrenceScope::All, Some(_)) => Err(CalendarError::UnexpectedRecurrenceId),
         (RecurrenceScope::Upcoming, Some(id)) if !id.trim().is_empty() => {
-            Ok(SelectedScope::Upcoming(id))
+            Ok(SelectedScope::Upcoming(OccurrenceId::parse(id)?))
         }
         (RecurrenceScope::Instance, Some(id)) if !id.trim().is_empty() => {
-            Ok(SelectedScope::Instance(id))
+            Ok(SelectedScope::Instance(OccurrenceId::parse(id)?))
         }
         (RecurrenceScope::Upcoming | RecurrenceScope::Instance, _) => {
             Err(CalendarError::MissingRecurrenceId)
@@ -91,7 +148,7 @@ pub(super) fn select_scope(
 
 pub(super) fn clone_exception(
     master: &IcalCst<'_>,
-    recurrence_id: &str,
+    recurrence_id: OccurrenceId,
     upcoming: bool,
 ) -> Result<IcalCst<'static>, CalendarError> {
     let mut event = master.clone().into_static();
@@ -107,12 +164,13 @@ pub(super) fn clone_exception(
         .ok_or_else(|| CalendarError::Invalid("recurring event has no DTSTART".into()))?;
     let start = time_property(master, "DTSTART")?
         .ok_or_else(|| CalendarError::Invalid("recurring event has no DTSTART".into()))?;
-    let day_delta = days_between(start.local_date(), date_prefix(recurrence_id)?)?;
+    recurrence_id.validate_shape(&start)?;
+    let day_delta = days_between(start.local_date(), date_prefix(&recurrence_id.text())?)?;
     remove_properties(
         &mut event,
         &["RRULE", "RDATE", "EXDATE", "EXRULE", "RECURRENCE-ID"],
     );
-    set_property_value(&mut event, "DTSTART", recurrence_id)?;
+    set_property_value(&mut event, "DTSTART", &recurrence_id.text())?;
     set_property_value(
         &mut event,
         "DTSTAMP",
@@ -128,11 +186,12 @@ pub(super) fn clone_exception(
 pub(super) fn start_line_for_recurrence<'a>(
     event: &mut IcalCst<'a>,
     mut start_line: ical::tree::line::IcalLine<'a>,
-    recurrence_id: &str,
+    recurrence_id: OccurrenceId,
     upcoming: bool,
 ) {
     start_line.name.set("RECURRENCE-ID");
-    start_line.value.set(&[recurrence_id]);
+    let recurrence_id = recurrence_id.text();
+    start_line.value.set(&[recurrence_id.as_str()]);
     start_line
         .params
         .retain(|parameter| !parameter.name.get().eq_ignore_ascii_case("RANGE"));
@@ -173,14 +232,14 @@ pub(super) fn set_recurrence_range(
 
 pub(super) fn add_exdate(
     master: &mut IcalCst<'_>,
-    recurrence_id: &str,
+    recurrence_id: OccurrenceId,
 ) -> Result<(), CalendarError> {
     if master.items.iter().any(|item| match item {
         IcalItem::Prop(line) if line.name.get().eq_ignore_ascii_case("EXDATE") => line
             .value
             .decode_list()
             .iter()
-            .any(|value| value == recurrence_id),
+            .any(|value| recurrence_id.matches(value)),
         _ => false,
     }) {
         return Ok(());
@@ -196,7 +255,7 @@ pub(super) fn add_exdate(
         })
         .ok_or_else(|| CalendarError::Invalid("recurring event has no DTSTART".into()))?;
     line.name.set("EXDATE");
-    line.value.set(&[recurrence_id]);
+    line.value.set(&[&recurrence_id.text()]);
     master.push_line(line);
     Ok(())
 }

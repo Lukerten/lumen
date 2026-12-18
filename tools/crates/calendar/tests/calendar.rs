@@ -69,7 +69,6 @@ fn reads_calendar_events_and_builds_the_agenda() {
 struct NestedCalendars(PathBuf);
 
 impl NestedCalendars {
-    /// `parent` holds one event, its hidden child `parent/child` holds another.
     fn new() -> Self {
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -178,4 +177,28 @@ fn listing_uses_configured_names_colors_and_hides_hidden_calendars_unless_reques
 
     let details = calendar_event_details(&calendars, "parent", "parent@test").unwrap();
     assert_eq!(details.details.unwrap().calendar_name, "Family");
+}
+
+#[test]
+fn malformed_recurrence_override_is_reported_without_disappearing_silently() {
+    let fixture = NestedCalendars::new();
+    fs::write(
+        fixture.0.join("parent/parent.ics"),
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:series@test\r\nDTSTAMP:20260301T000000Z\r\nDTSTART:20260302T090000Z\r\nDTEND:20260302T100000Z\r\nRRULE:FREQ=DAILY;COUNT=2\r\nSUMMARY:Series\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:series@test\r\nRECURRENCE-ID:20261399T090000Z\r\nDTSTART:20261399T090000Z\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    )
+    .unwrap();
+    let calendars = load_calendars(&fixture.0, &fixture.config())
+        .unwrap()
+        .calendars;
+    let range = DateRange::new(date("2026-03-02"), date("2026-03-02")).unwrap();
+
+    let result = events_in_calendars(&calendars, range, &CalendarFilter::default()).unwrap();
+
+    assert_eq!(result.events.len(), 1);
+    assert!(
+        result
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("invalid recurrence override"))
+    );
 }

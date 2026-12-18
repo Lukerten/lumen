@@ -1,15 +1,9 @@
-//! Date and time text conversions behind the editor's pure callbacks. Dates are
-//! "YYYY-MM-DD" and times "HH:MM". The fields pass incomplete values while the user types,
-//! so the text functions deliberately map unparsable input to empty text, zero or `false`
-//! instead of an error; `draft::validate` is what rejects such values on save.
-
 use jiff::civil::{Date, DateTime, Time};
 
 use crate::{model::When, period::add_days};
 
 pub const MINUTES_PER_DAY: i32 = 24 * 60;
 
-/// The digits a segmented date field shows; empty for an invalid date.
 #[derive(Debug, Default, PartialEq)]
 pub struct DateSegments {
     pub day: String,
@@ -17,14 +11,12 @@ pub struct DateSegments {
     pub year: String,
 }
 
-/// The digits a segmented time field shows; empty for an invalid time.
 #[derive(Debug, Default, PartialEq)]
 pub struct TimeSegments {
     pub hour: String,
     pub minute: String,
 }
 
-/// A stored event range as editor fields: end date inclusive, times empty for all-day events.
 #[derive(Debug, Default, PartialEq)]
 pub struct EditorRange {
     pub start_date: String,
@@ -37,7 +29,6 @@ pub fn parse_date(text: &str) -> Option<Date> {
     text.parse().ok()
 }
 
-/// Parses exactly "HH:MM", the format the time field produces.
 pub fn parse_time(text: &str) -> Option<Time> {
     let (hour, minute) = text.split_once(':')?;
     if hour.len() != 2 || minute.len() != 2 {
@@ -100,14 +91,12 @@ pub fn time_of_minutes(minutes: i32) -> String {
     format!("{:02}:{:02}", minutes / 60, minutes % 60)
 }
 
-/// The date `days` after `text`; "" when `text` is not a date or the result is out of range.
 pub fn shift_date(text: &str, days: i32) -> String {
     parse_date(text)
         .and_then(|date| add_days(date, days.into()))
         .map_or_else(String::new, |date| date.to_string())
 }
 
-/// Signed minutes from the start moment to the end moment; 0 unless both are complete.
 pub fn minutes_between(start_date: &str, start_time: &str, end_date: &str, end_time: &str) -> i32 {
     match (moment(start_date, start_time), moment(end_date, end_time)) {
         (Some(start), Some(end)) => calendar::minutes_between(start, end) as i32,
@@ -120,8 +109,6 @@ fn moment(date: &str, time: &str) -> Option<DateTime> {
     Some(parse_date(date)?.at(time.hour(), time.minute(), 0, 0))
 }
 
-/// Editor fields for a stored occurrence: the end date is inclusive, and all-day events have
-/// no times.
 pub fn editor_range(when: When) -> EditorRange {
     match when {
         When::AllDay { first, last } => EditorRange {

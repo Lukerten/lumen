@@ -14,7 +14,6 @@ Item {
     property color backgroundColor: root.swapColors ? slotColor(root.block.color, Theme.barColor) : slotColor(root.block.background, Theme.barBackground)
     property color textColor: root.swapColors ? slotColor(root.block.background, Theme.barBackground) : slotColor(root.block.color, Theme.barColor)
 
-    // Animating the block's colours animates the modules too: their style is bound to textColor.
     Behavior on backgroundColor {
         ColorAnimation {
             duration: Motion.duration

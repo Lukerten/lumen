@@ -42,6 +42,7 @@ Text {
         active: CalendarApp.available
         sourceComponent: Component {
             CalendarOverviewMenu {
+                screenName: root.monitorName
                 onNewEventRequested: date => {
                     calendarMenu.item?.close();
                     CalendarApp.newEvent(date);

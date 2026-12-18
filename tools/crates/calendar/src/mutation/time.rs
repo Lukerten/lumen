@@ -6,9 +6,6 @@ use crate::{
     ical_time::{IcalTime, Length, Shape, duration_seconds, parse_input, system_zone},
 };
 
-/// Moves DTSTART (and DTEND) to `new_start`/`new_end`, keeping the event's length unless an
-/// end is given. Returns the zone and anchor when the event became timed, so the caller can
-/// make sure its VTIMEZONE exists.
 pub(super) fn move_component(
     event: &mut IcalCst<'_>,
     new_start: &str,
@@ -24,7 +21,6 @@ pub(super) fn move_component(
     let all_day_input = !new_start.contains('T');
     let changes_kind = matches!(old_start, IcalTime::Date(_)) != all_day_input;
 
-    // Moving between all-day and timed takes the zone from the system.
     let shape = match (&old_start, all_day_input) {
         (_, true) => Shape::Date,
         (IcalTime::Date(_), false) => Shape::Zoned(system_zone()?),
@@ -68,7 +64,6 @@ pub(super) fn move_component(
     Ok(None)
 }
 
-/// The length the event already has: its stored DURATION, or the span to its stored DTEND.
 fn stored_length(
     start: &IcalTime,
     end: Option<&IcalTime>,

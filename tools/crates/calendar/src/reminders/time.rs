@@ -2,7 +2,6 @@ use ical::{recur::IcalRecurDateTime, value::IcalValue};
 
 use crate::{CalendarError, Date, ical_time::system_zone};
 
-/// The instant at which an all-day event starts: local midnight in the system zone.
 pub(super) fn all_day_midnight(date: Date) -> Result<i64, CalendarError> {
     let zone = system_zone()?;
     let day = date

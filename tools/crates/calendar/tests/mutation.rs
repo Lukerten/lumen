@@ -33,6 +33,39 @@ impl Fixture {
     }
 }
 
+#[test]
+fn moving_with_edits_commits_the_patch_in_the_destination_calendar() {
+    let fixture = Fixture::new();
+    fs::create_dir_all(fixture.0.join("home")).unwrap();
+    add_event(fixture.root(), "work", &draft("move-edit@example.test")).unwrap();
+    let patch = EventPatch {
+        start: Some("2026-03-20".into()),
+        end: Some("2026-03-22".into()),
+        summary: Some("Moved review".into()),
+        description: Some(Some("Updated notes".into())),
+        ..EventPatch::default()
+    };
+
+    move_event(
+        fixture.root(),
+        "work",
+        Some("home"),
+        "move-edit@example.test",
+        None,
+        None,
+        &patch,
+    )
+    .unwrap();
+
+    let source = fs::read_to_string(fixture.calendar_file()).unwrap();
+    let destination = fs::read_to_string(fixture.0.join("home/events.ics")).unwrap();
+    assert!(!source.contains("move-edit@example.test"));
+    assert!(destination.contains("SUMMARY:Moved review"));
+    assert!(destination.contains("DESCRIPTION:Updated notes"));
+    assert!(destination.contains("DTSTART;VALUE=DATE:20260320"));
+    assert!(destination.contains("DTEND;VALUE=DATE:20260322"));
+}
+
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
@@ -66,8 +99,10 @@ fn event_creation_and_rescheduling_support_all_day_and_timed_events() {
         "move@example.test",
         None,
         None,
-        "2026-03-20",
-        None,
+        &EventPatch {
+            start: Some("2026-03-20".into()),
+            ..EventPatch::default()
+        },
     )
     .unwrap();
     let all_day = fs::read_to_string(fixture.calendar_file()).unwrap();
@@ -81,8 +116,11 @@ fn event_creation_and_rescheduling_support_all_day_and_timed_events() {
         "move@example.test",
         None,
         None,
-        "2026-03-20T09:00",
-        Some("2026-03-20T10:00"),
+        &EventPatch {
+            start: Some("2026-03-20T09:00".into()),
+            end: Some("2026-03-20T10:00".into()),
+            ..EventPatch::default()
+        },
     )
     .unwrap();
     let timed = fs::read_to_string(fixture.calendar_file()).unwrap();
@@ -96,8 +134,11 @@ fn event_creation_and_rescheduling_support_all_day_and_timed_events() {
         "move@example.test",
         None,
         None,
-        "2026-03-22",
-        Some("2026-03-24"),
+        &EventPatch {
+            start: Some("2026-03-22".into()),
+            end: Some("2026-03-24".into()),
+            ..EventPatch::default()
+        },
     )
     .unwrap();
     let converted = fs::read_to_string(fixture.calendar_file()).unwrap();
@@ -197,6 +238,55 @@ fn recurring_edits_require_a_scope_and_apply_upcoming_changes() {
     assert!(contents.contains("RECURRENCE-ID;VALUE=DATE;RANGE=THISANDFUTURE:20260303"));
     assert!(contents.contains("DTEND;VALUE=DATE:20260304"));
     assert!(contents.contains("SUMMARY:Changed"));
+}
+
+#[test]
+fn recurrence_identity_normalizes_textual_case_and_rejects_shape_mismatch() {
+    let fixture = Fixture::new();
+    fs::write(
+        fixture.calendar_file(),
+        concat!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//Calendar//EN\r\n",
+            "BEGIN:VEVENT\r\nUID:timed-series@example.test\r\nDTSTAMP:20260301T000000Z\r\n",
+            "DTSTART:20260301T090000Z\r\nDTEND:20260301T100000Z\r\n",
+            "RRULE:FREQ=DAILY;COUNT=5\r\nSUMMARY:Original\r\nEND:VEVENT\r\n",
+            "BEGIN:VEVENT\r\nUID:timed-series@example.test\r\nDTSTAMP:20260301T000000Z\r\n",
+            "RECURRENCE-ID:20260302T090000Z\r\nDTSTART:20260302T110000Z\r\n",
+            "DTEND:20260302T120000Z\r\nSUMMARY:Existing exception\r\nEND:VEVENT\r\n",
+            "END:VCALENDAR\r\n"
+        ),
+    )
+    .unwrap();
+
+    edit_event(
+        fixture.root(),
+        "work",
+        "timed-series@example.test",
+        Some("20260302t090000z"),
+        Some(RecurrenceScope::Instance),
+        &EventPatch {
+            summary: Some("Updated exception".into()),
+            ..EventPatch::default()
+        },
+    )
+    .unwrap();
+    let contents = fs::read_to_string(fixture.calendar_file()).unwrap();
+    assert_eq!(contents.matches("RECURRENCE-ID:").count(), 1);
+    assert!(contents.contains("SUMMARY:Updated exception"));
+
+    let date_only = edit_event(
+        fixture.root(),
+        "work",
+        "timed-series@example.test",
+        Some("20260302"),
+        Some(RecurrenceScope::Instance),
+        &EventPatch {
+            summary: Some("Invalid shape".into()),
+            ..EventPatch::default()
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(date_only, CalendarError::Invalid(_)));
 }
 
 #[test]

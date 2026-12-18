@@ -1,7 +1,5 @@
 import { Theme } from "../theme.slint";
 
-// Borderless event title, the most prominent text of the editor, over a thin full-width
-// underline: accent while focused, error when flagged.
 export component TitleField inherits Rectangle {
     in property <bool> flagged;
     in-out property <string> text <=> input.text;

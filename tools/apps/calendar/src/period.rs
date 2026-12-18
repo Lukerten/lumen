@@ -1,5 +1,3 @@
-//! Pure date math for the visible period of each view mode.
-
 use jiff::{Span, civil::Date};
 
 use crate::ViewMode;
@@ -8,7 +6,6 @@ pub const DAYS_PER_WEEK: i32 = 7;
 const MONTH_GRID_DAYS: i64 = 42;
 const WEEK_DAYS: i64 = DAYS_PER_WEEK as i64;
 
-/// First and last day (inclusive) shown by a view.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Period {
     pub first: Date,
@@ -38,8 +35,6 @@ pub fn visible_period(selected: Date, view: ViewMode) -> Period {
     }
 }
 
-/// The date selected after paging `delta` periods: weeks keep the weekday,
-/// months land on the first of the target month.
 pub fn shift_selection(selected: Date, view: ViewMode, delta: i32) -> Date {
     match view {
         ViewMode::Week => offset_days(selected, i64::from(delta) * WEEK_DAYS),
@@ -54,19 +49,14 @@ pub fn title(selected: Date) -> String {
     selected.strftime("%B %Y").to_string()
 }
 
-/// Long form of a day, e.g. "Thu 17 December 2026".
 pub fn day_label(date: Date) -> String {
     date.strftime("%a %-d %B %Y").to_string()
 }
 
-/// `date` moved by `days`, or `None` when the result is outside jiff's range. Use this for
-/// stored dates, where an overflow must be reported.
 pub fn add_days(date: Date, days: i64) -> Option<Date> {
     date.checked_add(Span::new().days(days)).ok()
 }
 
-/// `date` moved by `days` for navigation, clamped to the nearest representable date. Only the
-/// view math uses this; stored dates go through `add_days`.
 pub fn offset_days(date: Date, days: i64) -> Date {
     add_days(date, days).unwrap_or(date)
 }

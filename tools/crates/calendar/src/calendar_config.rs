@@ -74,7 +74,6 @@ impl CalendarPreference {
     }
 }
 
-/// Discovers calendars and applies configured names, visibility, colors and order.
 pub fn load_calendars(root: &Path, config: &Path) -> Result<CalendarDiscovery, io::Error> {
     let (mut discovered, mut warnings) = discover_calendars(root)?;
     let (config, config_warnings) = read_for_display(config)?;

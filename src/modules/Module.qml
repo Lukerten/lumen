@@ -11,8 +11,6 @@ Loader {
     readonly property var registered: Registry.components[name]
     readonly property bool custom: Registry.isCustom(name)
 
-    // Precedence: the module's own setting, then the block's, then the bar's. A module.json
-    // default is the lowest level, so it is never read here.
     readonly property string colorSlot: Config.configuredOption(root.name, "color") ?? ""
     readonly property string backgroundSlot: Config.configuredOption(root.name, "background") ?? ""
 

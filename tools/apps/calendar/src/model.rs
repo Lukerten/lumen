@@ -1,5 +1,3 @@
-//! App-level calendar data, decoupled from the domain crate's query types.
-
 use jiff::civil::{Date, DateTime, Time};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -7,21 +5,16 @@ pub struct CalendarEntry {
     pub id: String,
     pub name: String,
     pub visible: bool,
-    /// Resolved Base16 slot such as `base0D`.
     pub color_slot: String,
 }
 
-/// When an occurrence happens, parsed once from the calendar crate's stored text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum When {
-    /// Whole days; `first` and `last` are both inclusive.
     AllDay { first: Date, last: Date },
-    /// Local start and end; the end may fall on a later day.
     Timed { start: DateTime, end: DateTime },
 }
 
 impl When {
-    /// The first day the occurrence touches.
     pub fn first_day(self) -> Date {
         match self {
             Self::AllDay { first, .. } => first,
@@ -29,14 +22,11 @@ impl When {
         }
     }
 
-    /// The last day the occurrence touches. A timed event ending exactly at midnight does not
-    /// touch the day it ends on.
     pub fn last_day(self) -> Date {
         let (first, last) = match self {
             Self::AllDay { first, last } => (first, last),
             Self::Timed { start, end } => {
                 let ends_at_midnight = end.time() == Time::midnight() && end.date() > start.date();
-                // An end after the start's date always has a previous day.
                 let last = if ends_at_midnight {
                     end.date().yesterday().unwrap_or(end.date())
                 } else {
@@ -53,7 +43,6 @@ impl When {
     }
 }
 
-/// One occurrence of an event inside the loaded range.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Occurrence {
     pub calendar_id: String,
@@ -70,7 +59,6 @@ impl Occurrence {
         matches!(self.when, When::AllDay { .. })
     }
 
-    /// First and last day (inclusive) the occurrence touches.
     pub fn touched_days(&self) -> (Date, Date) {
         (self.when.first_day(), self.when.last_day())
     }
@@ -79,8 +67,6 @@ impl Occurrence {
         self.when.occurs_on(date)
     }
 
-    /// The start as the UI and event keys spell it: `YYYY-MM-DD` for all-day events,
-    /// `YYYY-MM-DDTHH:MM:SS` for timed ones.
     pub fn start_key(&self) -> String {
         match self.when {
             When::AllDay { first, .. } => first.to_string(),
@@ -88,7 +74,6 @@ impl Occurrence {
         }
     }
 
-    /// The end as the UI spells it: the last day for all-day events, the end moment for timed.
     pub fn end_key(&self) -> String {
         match self.when {
             When::AllDay { last, .. } => last.to_string(),
@@ -103,7 +88,6 @@ impl Occurrence {
     }
 }
 
-/// Identifies one occurrence across reloads of the same range.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EventKey {
     pub calendar_id: String,

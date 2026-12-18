@@ -5,8 +5,6 @@
 }: let
   inherit (pkgs) lib makeWrapper symlinkJoin;
   inherit (perSystem.self) calendard calendarctl calendar lumen;
-  # The services the shell and its user units call. Each is a separate derivation, so
-  # rebuilding one only rebuilds that tool and this thin wrapper.
   tools = [calendard calendarctl calendar];
 in
   symlinkJoin {
@@ -16,7 +14,6 @@ in
     paths = [lumen] ++ tools;
     nativeBuildInputs = [makeWrapper];
 
-    # Replace the linked launcher with one that also finds the calendar tools on PATH.
     postBuild = ''
       rm $out/bin/lumen
       makeWrapper ${lib.getExe lumen} $out/bin/lumen \

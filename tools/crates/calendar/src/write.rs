@@ -16,8 +16,6 @@ pub(crate) struct AdvisoryFileLock {
 
 impl AdvisoryFileLock {
     pub(crate) fn acquire(path: &Path) -> io::Result<Self> {
-        // Keep this sidecar in place: unlinking a locked file can let another
-        // process create and lock a different inode at the same path.
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -36,8 +34,6 @@ impl AdvisoryFileLock {
     }
 }
 
-/// Replace a file without exposing a partially written calendar. The temporary
-/// file is created beside the destination so rename stays on one filesystem.
 pub(crate) fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let name = path.file_name().ok_or_else(|| {

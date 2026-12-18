@@ -7,7 +7,6 @@ Text {
     property string monitorName: ""
     property var style: ({})
 
-    // Glyphs per application, matched against the player's desktop entry or identity.
     readonly property var glyphs: ({
             spotify: "󰓇",
             firefox: "󰈹",

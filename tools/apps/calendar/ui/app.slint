@@ -1,6 +1,3 @@
-// Window shell: header on top, the active view on the left, the sidebar on the right.
-// All data and intents flow through the `Workspace` global (workspace.slint).
-
 import { Theme } from "theme.slint";
 import { Workspace } from "workspace.slint";
 import { PanelMode, ViewMode } from "types.slint";
@@ -12,14 +9,12 @@ import { DetailsPanel } from "sidebar/details.slint";
 import { VisibilityList } from "sidebar/visibility.slint";
 import { EditorPanel } from "editor/editor.slint";
 
-// Re-exported so Rust can reach the globals and the shared structs.
 export { Theme, Workspace }
 export * from "types.slint";
 
 component Sidebar inherits Rectangle {
     property <length> inner-padding: Theme.em * 0.8;
 
-    // Concentric with the fields inside: outer radius = field radius + padding.
     border-radius: Theme.rounding * 0.55 + root.inner-padding;
     background: Theme.background-accent.with-alpha(0.5);
 
@@ -51,8 +46,6 @@ export component AppWindow inherits Window {
     default-font-family: Theme.font-family;
     default-font-size: Theme.em;
 
-    // Main column (header over the active view) beside a full-height sidebar. Tree order is
-    // the tab order: navigation, grid, then sidebar controls, agenda and calendars.
     HorizontalLayout {
         padding: Theme.em;
         spacing: Theme.em;
@@ -68,7 +61,6 @@ export component AppWindow inherits Window {
                 if Workspace.view-mode == ViewMode.week: WeekView { }
             }
         }
-        // Wide enough for a full date title and typical calendar names; the grid takes the rest.
         Sidebar {
             horizontal-stretch: 0;
             min-width: Theme.em * 21;

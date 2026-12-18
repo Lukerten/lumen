@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: scripts/add-component --kind module|menu --name <slug>
+
+Create a module.json or menu.json for a lowercase kebab-case slug.
+EOF
+}
+
+kind=""
+name=""
+while (($#)); do
+  case "$1" in
+    --kind)
+      if (($# < 2)) || [[ -n "$kind" ]]; then
+        usage >&2
+        exit 2
+      fi
+      kind="$2"
+      shift 2
+      ;;
+    --name)
+      if (($# < 2)) || [[ -n "$name" ]]; then
+        usage >&2
+        exit 2
+      fi
+      name="$2"
+      shift 2
+      ;;
+    --help|-h)
+      usage
+      exit 0
+      ;;
+    *)
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [[ "$kind" != module && "$kind" != menu ]]; then
+  usage >&2
+  exit 2
+fi
+if [[ ! "$name" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+  echo "add-$kind: --name must be a lowercase kebab-case slug" >&2
+  exit 2
+fi
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+directory="$root/src/${kind}s/$name"
+filename="${kind}.json"
+
+if ! mkdir "$directory" 2>/dev/null; then
+  echo "add-$kind: $directory already exists or could not be created" >&2
+  exit 1
+fi
+
+cat > "$directory/$filename" <<EOF
+{
+  "slug": "$name",
+  "config": {}
+}
+EOF
+
+echo "created src/${kind}s/$name/$filename"

@@ -4,10 +4,6 @@ import { Clock, DayCellUi, EditorAction, RecurrenceScope, WeekEventUi } from "..
 import { Motion, Pressable } from "../controls/pressable.slint";
 import { EventBar } from "event-chip.slint";
 
-// Week grid: day header, all-day row, and a scrollable
-// 24-hour timeline that opens at the start of the working day. Timed events can be
-// dragged to another day or time; clicking (or Return/Space) opens them.
-
 global WeekMetrics {
     out property <int> snap-minutes: 15;
     out property <int> working-day-start-hour: 6;
@@ -58,7 +54,7 @@ component EventBlock inherits Rectangle {
     in property <WeekEventUi> item;
     in property <length> column-width;
     in property <length> hour-height;
-    callback dropped(int /* day */, int /* start-minute */);
+    callback dropped(int, int);
 
     property <length> minute-height: root.hour-height / 60;
     property <length> gap: Theme.em * 0.06;
@@ -115,7 +111,6 @@ component EventBlock inherits Rectangle {
         }
     }
 
-    // Too short for two lines: one centred line, start time then title.
     if !root.fits-two-lines: Text {
         x: root.inset;
         width: root.width - 2 * root.inset;
@@ -149,7 +144,6 @@ component EventBlock inherits Rectangle {
                 Workspace.open-event(root.item.event);
                 return;
             }
-            // Translate the final drag position into a snapped day and start time.
             let day = clamp(floor((root.x + root.width / 2) / root.column-width), 0, 6);
             let start = round((root.y - root.gap) / root.minute-height / WeekMetrics.snap-minutes) * WeekMetrics.snap-minutes;
             root.dropped(day, clamp(start, 0, Clock.minutes-per-day - WeekMetrics.snap-minutes));
@@ -198,7 +192,6 @@ component AllDayRow inherits Rectangle {
 export component WeekView inherits VerticalLayout {
     property <length> gutter: Theme.em * 3.5;
     property <length> min-hour-height: Theme.em * 1.8;
-    // Stretch the day to fill the viewport; below the minimum the timeline scrolls.
     property <length> hour-height: max(root.min-hour-height, viewport.height / 24);
     property <bool> timeline-scrolls: root.hour-height * 24 > viewport.height;
     property <length> column-width: (self.width - root.gutter) / 7;
@@ -217,7 +210,6 @@ export component WeekView inherits VerticalLayout {
         return day < 6 ? Workspace.week-days[day + 1].date + "T00:00:00" : "";
     }
 
-    // Blocks are clipped at midnight, so their minutes only describe same-day events.
     function spans-midnight(item: WeekEventUi) -> bool {
         return item.end-minute >= Clock.minutes-per-day && item.event.local-end != root.next-midnight(item.day);
     }
@@ -228,12 +220,10 @@ export component WeekView inherits VerticalLayout {
     }
 
     function move(item: WeekEventUi, day: int, requested-start: int) {
-        // Scope choices and multi-day spans belong to the editor.
         if item.event.recurring || root.spans-midnight(item) {
             root.move-in-editor(item);
             return;
         }
-        // Clamp so the whole event stays within the target day instead of truncating it.
         let duration = item.end-minute - item.start-minute;
         let start = min(requested-start, Clock.minutes-per-day - duration);
         let date = Workspace.week-days[day].date;
@@ -254,7 +244,6 @@ export component WeekView inherits VerticalLayout {
         }
     }
 
-    // Grows with the lanes in use.
     AllDayRow {
         height: max(Theme.em * 2.4, Workspace.week-all-day-lanes * Theme.em * 1.3 + Theme.em * 0.4);
         gutter: root.gutter;
@@ -284,7 +273,6 @@ export component WeekView inherits VerticalLayout {
                 background: Theme.color-alt.with-alpha(mod(hour, 3) == 0 ? 0.19 : 0.075);
             }
 
-            // Every label sits just below its own hour line, so 00:00 needs no clamping.
             for hour in 24: Text {
                 x: 0;
                 y: hour * root.hour-height + Theme.em * 0.1;
@@ -318,7 +306,6 @@ export component WeekView inherits VerticalLayout {
             }
         }
 
-        // Scroll fades hint at hidden hours above and below.
         Rectangle {
             height: Theme.em * 1.1;
             y: 0;

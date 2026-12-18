@@ -1,5 +1,3 @@
-//! Navigation and panel state of the workspace; pure transitions, no I/O.
-
 use jiff::civil::Date;
 
 use crate::{
@@ -16,8 +14,6 @@ pub struct WorkspaceState {
     pub panel: PanelMode,
     pub editor: EditorAction,
     pub selected_event: Option<EventKey>,
-    /// Changes on every `open_editor`, so the UI re-reads the editor's initial values
-    /// even when panel and action look unchanged.
     pub editor_session: i32,
 }
 

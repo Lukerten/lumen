@@ -1,5 +1,3 @@
-//! Maps workspace data to the UI structs declared in ui/types.slint.
-
 use std::{collections::HashMap, rc::Rc};
 
 use jiff::civil::Date;
@@ -18,7 +16,6 @@ pub fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(items)))
 }
 
-/// Resolved color per calendar id.
 pub struct CalendarColors<'a> {
     palette: &'a Palette,
     slots: HashMap<String, String>,
@@ -89,8 +86,6 @@ pub fn event(occurrence: &Occurrence, colors: &CalendarColors) -> EventUi {
     }
 }
 
-/// One cell per day of `period`; `overflow[i]` is the hidden-event count of day `i`
-/// (missing entries mean none).
 pub fn day_cells(
     period: Period,
     in_period: impl Fn(Date) -> bool,
@@ -113,7 +108,6 @@ pub fn day_cells(
         .collect()
 }
 
-/// `events[i]` must be the UI form of `occurrences[i]`.
 pub fn events_on(date: Date, events: &[EventUi], occurrences: &[Occurrence]) -> Vec<EventUi> {
     occurrences
         .iter()

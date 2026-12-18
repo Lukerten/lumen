@@ -1,6 +1,3 @@
-//! Positions occurrences in the 7-column week grid: timed events as blocks in the
-//! timeline (side by side where they overlap), all-day events as bars in the all-day row.
-
 use std::cmp::Reverse;
 
 use jiff::civil::{Date, DateTime};
@@ -15,8 +12,6 @@ use crate::{
 
 const MIN_BLOCK_MINUTES: i32 = 15;
 
-/// `events[i]` must be the UI form of `occurrences[i]`. Timed events are placed on
-/// their start day and clipped at midnight; overlapping ones share the day column in lanes.
 pub fn timed_events(
     monday: Date,
     events: &[EventUi],
@@ -77,7 +72,6 @@ fn minute_of_day(time: DateTime) -> i32 {
     i32::from(time.hour()) * 60 + i32::from(time.minute())
 }
 
-/// All-day events as one bar each across the days they cover in this week, in lanes.
 pub fn all_day_bars(
     monday: Date,
     events: &[EventUi],
@@ -117,7 +111,6 @@ pub fn all_day_bars(
         .collect()
 }
 
-/// Lanes the all-day row needs to show every bar.
 pub fn lane_count(bars: &[SpanItemUi]) -> i32 {
     bars.iter().map(|bar| bar.lane + 1).max().unwrap_or(0)
 }

@@ -1,5 +1,3 @@
-//! Backend over the vdir tree in ~/Calendars, using the calendar crate in-process.
-
 use calendar::{
     CalendarEventOccurrence, CalendarFilter, Date, DateRange, calendar_event_details,
     events_in_calendars, load_calendars,
@@ -97,7 +95,6 @@ impl CalendarBackend for DiskBackend {
     }
 }
 
-/// Converts a stored occurrence. An unreadable one becomes a warning naming its event.
 fn occurrence(event: CalendarEventOccurrence) -> Result<Occurrence, String> {
     let item = event.occurrence;
     let when = parse_when(item.all_day, &item.local_start, &item.local_end).map_err(|error| {
@@ -117,8 +114,6 @@ fn occurrence(event: CalendarEventOccurrence) -> Result<Occurrence, String> {
     })
 }
 
-/// Reads the crate's stored range. Storage ends all-day events exclusively; the app keeps
-/// them inclusive, so the conversion happens here and nowhere else on the way in.
 pub(crate) fn parse_when(all_day: bool, start: &str, end: &str) -> Result<When, String> {
     if all_day {
         let first: CivilDate = start

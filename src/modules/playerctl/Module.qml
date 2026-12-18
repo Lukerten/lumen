@@ -7,7 +7,6 @@ Item {
     property string monitorName: ""
     property var style: ({})
 
-    // The title is cut to this many characters; longer titles end with "...".
     readonly property int visibleChars: 30
     readonly property bool paused: Player.player !== null && !Player.player.isPlaying
     readonly property string title: Player.text.length > root.visibleChars ? Player.text.substring(0, root.visibleChars) + "..." : Player.text

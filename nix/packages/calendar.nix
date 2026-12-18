@@ -1,5 +1,4 @@
 {pkgs, ...}: let
-  # winit and FemtoVG load these with dlopen at runtime, so they must be on the rpath.
   runtimeLibraries = [
     pkgs.wayland
     pkgs.libxkbcommon
@@ -15,8 +14,6 @@ in
     buildAndTestSubdir = "apps/calendar";
     nativeBuildInputs = [pkgs.pkg-config pkgs.copyDesktopItems];
     buildInputs = [pkgs.fontconfig pkgs.freetype] ++ runtimeLibraries;
-    # The headless UI tests query elements, which needs Slint debug info; build.rs only
-    # emits it for the debug profile, so tests build in debug while the binary stays release.
     checkType = "debug";
     preCheck = ''
       export FONTCONFIG_FILE=${pkgs.makeFontsConf {fontDirectories = [];}}
@@ -30,7 +27,6 @@ in
         exec = "calendar";
         icon = "calendar";
         categories = ["Office" "Calendar"];
-        # Matches the Wayland app-id, so launchers group the window with this entry.
         startupWMClass = "calendar";
         singleMainWindow = true;
         actions.new-event = {

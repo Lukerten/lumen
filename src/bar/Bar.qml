@@ -54,7 +54,6 @@ PanelWindow {
     Component.onCompleted: MenuPlacement.registerBar(root)
     Component.onDestruction: MenuPlacement.unregisterBar(root)
 
-    // Each bar attaches its own inhibitor, so the bar window is what the compositor sees.
     IdleInhibitor {
         window: root
         enabled: IdleInhibit.inhibited

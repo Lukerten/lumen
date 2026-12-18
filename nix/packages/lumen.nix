@@ -1,7 +1,5 @@
 {pkgs, ...}: let
   inherit (pkgs) bash bluez dbus lib networkmanager playerctl power-profiles-daemon stdenvNoCC wireplumber yq-go quickshell;
-  # Only what the shell's own modules call. The calendar tools are added by package.nix,
-  # so changing them never rebuilds the shell.
   runtimePath = lib.makeBinPath [
     bash
     dbus

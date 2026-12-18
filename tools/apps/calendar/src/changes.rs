@@ -1,5 +1,3 @@
-//! What a controller update changed, so the bridge re-renders only the affected sections.
-
 use crate::{
     ViewMode,
     model::EventDetails,
@@ -8,7 +6,6 @@ use crate::{
     workspace::Workspace,
 };
 
-/// The controller values the rendered sections depend on, captured around an update.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
     state: WorkspaceState,
@@ -36,22 +33,14 @@ impl Snapshot {
     }
 }
 
-/// Sections of the `Workspace` global whose inputs changed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Changed {
-    /// Calendar list: names, visibility, order, colors.
     pub calendars: bool,
-    /// Loaded occurrences of the visible period.
     pub events: bool,
-    /// View mode or visible period: the month grid.
     pub period: bool,
-    /// Week containing the selected date: the week grid.
     pub week: bool,
-    /// Selected date: selected flags, agenda, labels.
     pub selection: bool,
-    /// Panel mode, editor action or selected event.
     pub panel: bool,
-    /// A new editor session started: the editor re-reads its initial values.
     pub editor_session: bool,
     pub details: bool,
     pub status: bool,
@@ -87,7 +76,6 @@ impl Changed {
         }
     }
 
-    /// Event presentation depends on the occurrences and on the calendar colors.
     pub fn event_data(self) -> bool {
         self.calendars || self.events
     }

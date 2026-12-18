@@ -1,6 +1,3 @@
-//! Single-instance coordination: the first process becomes the window, later invocations
-//! forward their request to it and exit.
-
 use std::{
     io::{self, BufRead, BufReader, ErrorKind, Read, Write},
     str::FromStr,
@@ -11,7 +8,6 @@ use serde::{Deserialize, Serialize};
 
 const SOCKET_NAME: &str = "calendar.sock";
 
-/// What an invocation asks the calendar window to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Request {
     Show { date: Option<Date> },
@@ -19,13 +15,10 @@ pub enum Request {
 }
 
 pub enum Instance {
-    /// This process owns the window and receives requests from later invocations.
     Primary(Listener),
-    /// The request was handed to the running window.
     Forwarded,
 }
 
-/// Becomes the primary instance, or forwards `request` to the running one.
 pub fn acquire(request: &Request) -> io::Result<Instance> {
     acquire_with(Box::new(unix::SocketTransport::from_env()), request)
 }
@@ -33,17 +26,12 @@ pub fn acquire(request: &Request) -> io::Result<Instance> {
 type IncomingConnection = Box<dyn Read + Send>;
 type Incoming = Box<dyn Iterator<Item = io::Result<IncomingConnection>> + Send>;
 
-/// Where instances meet. Adapters: the Unix socket, and an in-memory channel for tests.
 trait Transport {
     fn connect(&self) -> io::Result<Box<dyn Write>>;
     fn bind(&self) -> io::Result<Incoming>;
-    /// Removes an endpoint left behind by an instance that no longer runs.
     fn clear_stale(&self) -> io::Result<()>;
 }
 
-/// Binding first makes the bind itself the arbiter: an occupied endpoint is probed by
-/// forwarding, and only an endpoint nobody answers on is cleared, so a concurrently
-/// starting instance's fresh socket is never unlinked.
 fn acquire_with(transport: Box<dyn Transport>, request: &Request) -> io::Result<Instance> {
     if let Some(instance) = try_bind_or_forward(transport.as_ref(), request)? {
         return Ok(instance);
@@ -53,7 +41,6 @@ fn acquire_with(transport: Box<dyn Transport>, request: &Request) -> io::Result<
         .ok_or_else(|| io::Error::new(ErrorKind::AddrInUse, "instance socket stays unreachable"))
 }
 
-/// Returns `None` when the endpoint is taken but nobody answers on it.
 fn try_bind_or_forward(
     transport: &dyn Transport,
     request: &Request,
@@ -67,7 +54,6 @@ fn try_bind_or_forward(
     }
 }
 
-/// Returns `false` when nobody is listening.
 fn forward(transport: &dyn Transport, request: &Request) -> io::Result<bool> {
     let mut connection = match transport.connect() {
         Ok(connection) => connection,
@@ -91,7 +77,6 @@ pub struct Listener {
 }
 
 impl Listener {
-    /// Delivers every forwarded request to `handle` on the Slint event loop.
     pub fn attach(self, handle: impl Fn(Request) + 'static) -> Result<(), slint::PlatformError> {
         let (sender, receiver) = async_channel::unbounded();
         slint::spawn_local(async move {
@@ -106,7 +91,6 @@ impl Listener {
         Ok(())
     }
 
-    /// Reads requests on a background thread and passes each to `deliver`.
     fn serve(self, deliver: impl Fn(Request) + Send + 'static) {
         std::thread::spawn(move || {
             for connection in self.incoming {
@@ -187,7 +171,6 @@ mod unix {
         }
     }
 
-    /// `$XDG_RUNTIME_DIR` is per-user; the temp-dir fallback is shared, so it carries the user.
     fn socket_path() -> PathBuf {
         match std::env::var_os("XDG_RUNTIME_DIR") {
             Some(dir) if !dir.is_empty() => PathBuf::from(dir).join(SOCKET_NAME),
@@ -242,7 +225,6 @@ mod tests {
 
     const DELIVERY_TIMEOUT: Duration = Duration::from_secs(5);
 
-    /// Connections are byte buffers handed to the bound side when the writer is dropped.
     #[derive(Clone, Default)]
     struct MemoryTransport {
         bound: Arc<Mutex<Option<Sender<IncomingConnection>>>>,

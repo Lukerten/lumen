@@ -1,5 +1,3 @@
-//! Read-only synthetic backend for benchmarking the renderer independent of real data.
-
 use jiff::Span;
 
 use crate::{

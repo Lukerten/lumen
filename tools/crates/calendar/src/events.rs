@@ -7,13 +7,9 @@ use ical::{
 use crate::{
     Date, DateRange, EventOccurrence, QueryResult, format_minutes,
     series::series_in,
-    source::{
-        collect_direct_ics_files, local_datetime, property_text, recurrence_rule, reminder_settings,
-    },
+    source::{collect_direct_ics_files, local_datetime, recurrence_rule},
 };
 
-/// Occurrences are fetched this much wider than the requested range, so that events crossing
-/// the edges are not lost to timezone offsets.
 const EVENT_RANGE_PADDING: i64 = 2 * 86_400;
 
 pub(crate) fn events_in_calendar(
@@ -46,7 +42,15 @@ fn collect_events(
             match parsed {
                 Ok(calendar) => {
                     let decoded = calendar.decode();
-                    collect_calendar_events(&decoded, range, from, until, &mut events);
+                    collect_calendar_events(
+                        &decoded,
+                        range,
+                        from,
+                        until,
+                        &path,
+                        &mut events,
+                        &mut result.warnings,
+                    );
                 }
                 Err(error) => result.warnings.push(format!("{}: {error}", path.display())),
             }
@@ -63,29 +67,31 @@ fn collect_calendar_events(
     range: DateRange,
     from: i64,
     until: i64,
+    path: &Path,
     events: &mut Vec<(i64, EventOccurrence)>,
+    warnings: &mut Vec<String>,
 ) {
     let zones = IcalTz::of_components(&calendar.components);
-    for series in series_in(&calendar.components, &zones) {
-        let base_title = property_text(series.master, "SUMMARY")
-            .unwrap_or("(untitled event)")
-            .to_owned();
+    let mut series_warnings = Vec::new();
+    let series = series_in(&calendar.components, &zones, &mut series_warnings);
+    warnings.extend(
+        series_warnings
+            .into_iter()
+            .map(|warning| format!("{}: {warning}", path.display())),
+    );
+    for series in series {
         let recurrence_uses_utc = property_value(series.master, "DTSTART")
             .is_some_and(|value| value.ends_with(['Z', 'z']));
 
-        for occurrence in series.timeline.expand(from, until) {
-            let override_info = series.override_for(occurrence.id);
-            if override_info.is_some_and(|item| item.cancelled) {
+        for resolved in series.occurrences(from, until) {
+            let occurrence = resolved.occurrence;
+            if resolved.cancelled() {
                 continue;
             }
 
-            let title = override_info
-                .and_then(|item| item.title.clone())
-                .unwrap_or_else(|| base_title.clone());
-            let timezone = override_info
-                .and_then(|item| item.timezone.as_deref())
-                .or(series.timezone.as_deref());
-            let zone = timezone.and_then(|id| zones.iter().find(|zone| zone.id == id));
+            let title = resolved.title().to_owned();
+            let timezone = resolved.timezone();
+            let zone = resolved.zone(&zones);
             let local_start = local_datetime(occurrence.start, zone);
             let local_date = Date::from_civil(local_start);
             let last_instant = if occurrence.end > occurrence.start {
@@ -113,10 +119,7 @@ fn collect_calendar_events(
                         format_recurrence_id(occurrence.id, occurrence.date, recurrence_uses_utc)
                     }),
                     recurrence_rule: recurrence_rule(series.master),
-                    reminders: override_info.map_or_else(
-                        || reminder_settings(series.master),
-                        |item| item.reminders.clone(),
-                    ),
+                    reminders: resolved.reminders(),
                     local_start: format_local_datetime(occurrence.start, occurrence.date, zone),
                     local_end: format_local_datetime(occurrence.end, occurrence.date, zone),
                     duration_label: duration_label(

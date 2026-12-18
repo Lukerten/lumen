@@ -1,6 +1,3 @@
-//! Editor commands: the draft the editor opens with, the rules it is checked against, and
-//! the command each save turns into.
-
 use calendar::RecurrenceScope;
 
 use super::{Workspace, event_ref, no_selection};
@@ -12,7 +9,6 @@ use crate::{
 };
 
 impl Workspace {
-    /// The draft the editor opens with for the current editor action.
     pub fn initial_draft(&self) -> InitialDraft {
         match (self.state.editor, self.selected_event()) {
             (EditorAction::Edit | EditorAction::Move, Some(event)) => {
@@ -28,7 +24,6 @@ impl Workspace {
         }
     }
 
-    /// The rules the editor's draft is checked against for the current editor action.
     pub fn draft_rules(&self, scope: Option<RecurrenceScope>) -> DraftRules {
         let requires_title = self.state.editor != EditorAction::Move;
         let series_calendar = match self.state.editor {
@@ -44,7 +39,6 @@ impl Workspace {
         }
     }
 
-    /// Validates the editor values into the command for the current editor action.
     pub fn save_draft(
         &self,
         draft: &EventDraft,
@@ -57,7 +51,6 @@ impl Workspace {
         }
     }
 
-    /// Deletes the selected event, a whole series when `scope` says so.
     pub fn delete_selected(
         &self,
         scope: Option<RecurrenceScope>,

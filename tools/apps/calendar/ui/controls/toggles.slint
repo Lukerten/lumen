@@ -1,8 +1,6 @@
-// Small keyboard-reachable choice controls: checkbox, segmented track and back link.
 import { Theme } from "../theme.slint";
 import { Motion, Pressable } from "pressable.slint";
 
-// Box plus label; the whole row toggles. Space/Return toggle.
 export component Checkbox inherits Rectangle {
     in property <string> text;
     in-out property <bool> checked;
@@ -75,8 +73,6 @@ export component Checkbox inherits Rectangle {
     }
 }
 
-// One track of mutually exclusive options; the selected one is raised out of the track.
-// ←/→ cycle.
 export component SegmentedTrack inherits Rectangle {
     in property <[string]> labels;
     in-out property <int> selected-index;
@@ -149,7 +145,6 @@ export component SegmentedTrack inherits Rectangle {
     }
 }
 
-// "‹  text" link back to the previous panel.
 export component BackLink inherits Pressable {
     in property <string> text;
 

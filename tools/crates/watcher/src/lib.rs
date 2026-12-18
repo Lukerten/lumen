@@ -1,10 +1,8 @@
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
-    sync::{
-        Arc, Mutex,
-        mpsc::{self, Receiver, SyncSender},
-    },
+    sync::mpsc,
+    sync::{Arc, Condvar, Mutex},
     time::Duration,
 };
 
@@ -16,8 +14,6 @@ use notify::{
 #[derive(Debug)]
 pub enum Change {
     Changed(Vec<PathBuf>),
-    /// Events may have been lost: consumers must rescan every watched path.
-    /// Paths queued before the error are dropped because the rescan covers them.
     Error(notify::Error),
 }
 
@@ -34,43 +30,34 @@ struct Pending {
 
 pub struct FileWatcher {
     _watcher: RecommendedWatcher,
-    events: Receiver<()>,
     pending: Arc<Mutex<Pending>>,
+    changed: Arc<Condvar>,
 }
 
 impl FileWatcher {
     pub fn watch(paths: &[WatchPath<'_>]) -> notify::Result<Self> {
-        let (sender, events) = mpsc::sync_channel(1);
         let pending = Arc::new(Mutex::new(Pending::default()));
         let callback_pending = Arc::clone(&pending);
         let roots: Vec<_> = paths.iter().map(|p| p.path.to_owned()).collect();
-        let mut watcher = notify::recommended_watcher(
-            move |result: notify::Result<notify::Event>| match result {
-                Ok(mut event) => {
-                    if event.need_rescan() || event.paths.is_empty() {
-                        event.paths.clone_from(&roots);
-                    } else if let EventKind::Access(kind) = event.kind {
-                        // Reading a watched file must not invalidate the reader's own cache.
-                        if kind != AccessKind::Close(AccessMode::Write) {
+        let changed = Arc::new(Condvar::new());
+        let callback_changed = Arc::clone(&changed);
+        let mut watcher =
+            notify::recommended_watcher(move |result: notify::Result<notify::Event>| {
+                let mut pending = callback_pending.lock().expect("watch event lock poisoned");
+                match result {
+                    Ok(event) => {
+                        if let Some(paths) =
+                            changed_paths(event.need_rescan(), event.kind, event.paths, &roots)
+                        {
+                            pending.paths.extend(paths);
+                        } else {
                             return;
                         }
                     }
-                    callback_pending
-                        .lock()
-                        .expect("watch event lock poisoned")
-                        .paths
-                        .extend(event.paths);
-                    signal_change(&sender);
+                    Err(error) => pending.error = Some(error),
                 }
-                Err(error) => {
-                    callback_pending
-                        .lock()
-                        .expect("watch event lock poisoned")
-                        .error = Some(error);
-                    signal_change(&sender);
-                }
-            },
-        )?;
+                callback_changed.notify_one();
+            })?;
         for path in paths {
             watcher.watch(
                 path.path,
@@ -83,30 +70,37 @@ impl FileWatcher {
         }
         Ok(Self {
             _watcher: watcher,
-            events,
             pending,
+            changed,
         })
     }
 
     pub fn recv_timeout(&self, timeout: Duration) -> Result<Change, mpsc::RecvTimeoutError> {
-        self.events.recv_timeout(timeout)?;
-        Ok(self.take_change())
+        let pending = self.pending.lock().expect("watch error lock poisoned");
+        let (mut pending, result) = self
+            .changed
+            .wait_timeout_while(pending, timeout, |pending| !pending.has_change())
+            .expect("watch error lock poisoned");
+        if result.timed_out() && !pending.has_change() {
+            return Err(mpsc::RecvTimeoutError::Timeout);
+        }
+        Ok(pending.take_change())
     }
 
     pub fn try_recv(&self) -> Result<Change, mpsc::TryRecvError> {
-        self.events.try_recv()?;
-        Ok(self.take_change())
-    }
-
-    fn take_change(&self) -> Change {
-        self.pending
-            .lock()
-            .expect("watch error lock poisoned")
-            .take_change()
+        let mut pending = self.pending.lock().expect("watch error lock poisoned");
+        if !pending.has_change() {
+            return Err(mpsc::TryRecvError::Empty);
+        }
+        Ok(pending.take_change())
     }
 }
 
 impl Pending {
+    fn has_change(&self) -> bool {
+        self.error.is_some() || !self.paths.is_empty()
+    }
+
     fn take_change(&mut self) -> Change {
         let paths = std::mem::take(&mut self.paths);
         match self.error.take() {
@@ -116,8 +110,22 @@ impl Pending {
     }
 }
 
-fn signal_change(sender: &SyncSender<()>) {
-    let _ = sender.try_send(());
+fn changed_paths(
+    need_rescan: bool,
+    kind: EventKind,
+    paths: Vec<PathBuf>,
+    roots: &[PathBuf],
+) -> Option<Vec<PathBuf>> {
+    if !need_rescan
+        && matches!(kind, EventKind::Access(access) if access != AccessKind::Close(AccessMode::Write))
+    {
+        return None;
+    }
+    Some(if need_rescan || paths.is_empty() {
+        roots.to_vec()
+    } else {
+        paths
+    })
 }
 
 #[cfg(test)]
@@ -128,7 +136,39 @@ mod tests {
         time::{Duration, SystemTime, UNIX_EPOCH},
     };
 
-    use super::{Change, FileWatcher, Pending, WatchPath};
+    use super::{Change, FileWatcher, Pending, WatchPath, changed_paths};
+    use notify::{
+        EventKind,
+        event::{AccessKind, AccessMode},
+    };
+
+    #[test]
+    fn access_reads_are_ignored_before_empty_paths_expand_to_roots() {
+        let roots = vec![PathBuf::from("/calendar")];
+        assert_eq!(
+            changed_paths(
+                false,
+                EventKind::Access(AccessKind::Read),
+                Vec::new(),
+                &roots
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn write_close_without_paths_invalidates_the_roots() {
+        let roots = vec![PathBuf::from("/calendar")];
+        assert_eq!(
+            changed_paths(
+                false,
+                EventKind::Access(AccessKind::Close(AccessMode::Write)),
+                Vec::new(),
+                &roots,
+            ),
+            Some(roots)
+        );
+    }
 
     #[test]
     fn an_error_supersedes_and_clears_queued_paths() {

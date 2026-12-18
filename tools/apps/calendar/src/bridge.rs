@@ -1,14 +1,12 @@
-//! Connects the `Workspace` Slint global to the Rust workspace controller:
-//! routes callbacks to the controller and re-renders the sections each update changed.
-
 use std::{cell::RefCell, rc::Rc};
 
 use calendar::RecurrenceScope;
 use slint::{ComponentHandle, Weak};
 
 use crate::{
-    AppWindow, DateSegmentsUi, DraftField as DraftFieldUi, EditorAction, EditorEndUi, EventDraftUi,
-    EventUi, TimeSegmentsUi, ValidationUi, Workspace as WorkspaceGlobal,
+    AppWindow, DateSegmentsUi, DraftField as DraftFieldUi, EditorAction, EventDraftUi, EventUi,
+    TimeEdit as TimeEditUi, TimeSegmentsUi, TimeUpdateUi, ValidationUi,
+    Workspace as WorkspaceGlobal,
     actions::{ActionError, CalendarAction, EventRef},
     changes::{Changed, Snapshot},
     draft::{self, DraftField, EventDraft},
@@ -149,18 +147,32 @@ impl Bridge {
     }
 
     fn connect_editor_dates(&self, global: &WorkspaceGlobal) {
+        global.on_update_time(
+            |all_day, start_date, start_time, end_date, end_time, duration, edit| {
+                let update = draft::update_time(
+                    all_day,
+                    &start_date,
+                    &start_time,
+                    &end_date,
+                    &end_time,
+                    duration,
+                    match edit {
+                        TimeEditUi::StartDate => draft::TimeEdit::StartDate,
+                        TimeEditUi::StartTime => draft::TimeEdit::StartTime,
+                        TimeEditUi::EndDate => draft::TimeEdit::EndDate,
+                        TimeEditUi::EndTime => draft::TimeEdit::EndTime,
+                        TimeEditUi::AllDay => draft::TimeEdit::AllDay,
+                    },
+                );
+                TimeUpdateUi {
+                    end_date: update.end.date.into(),
+                    end_time: update.end.time.into(),
+                    duration_minutes: update.duration_minutes,
+                }
+            },
+        );
         global.on_span_minutes(|start_date, start_time, end_date, end_time| {
             draft::span_minutes(&start_date, &start_time, &end_date, &end_time)
-        });
-        global.on_end_after_duration(|start_date, start_time, minutes| {
-            let end = draft::end_after_duration(&start_date, &start_time, minutes);
-            EditorEndUi {
-                date: end.date.into(),
-                time: end.time.into(),
-            }
-        });
-        global.on_keep_end_date(|start_date, end_date| {
-            draft::keep_end_date(&start_date, &end_date).into()
         });
         global.on_is_valid_date(|date| editor_dates::is_valid_date(&date));
         global.on_date_segments(|date| {
@@ -187,7 +199,6 @@ impl Bridge {
         global.on_duration_label(|minutes| calendar::format_minutes(minutes.into()).into());
     }
 
-    /// Applies a request forwarded by another invocation of the app.
     pub fn apply(&self, request: Request) {
         self.update(|workspace| apply_request(workspace, request));
     }

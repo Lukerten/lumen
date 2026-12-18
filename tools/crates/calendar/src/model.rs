@@ -7,13 +7,9 @@ use crate::Date;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ReminderMode {
-    /// No VALARM and no opt-out: the calendar's default applies.
     Fallback,
-    /// The event opted out of reminders.
     Disabled,
-    /// Only VALARMs with a relative trigger that the crate understands.
     Configured,
-    /// Has VALARMs the crate cannot represent; they are left untouched.
     Unsupported,
 }
 
@@ -38,7 +34,6 @@ pub struct EventOccurrence {
     pub reminders: ReminderSettings,
     pub local_start: String,
     pub local_end: String,
-    /// "All day", or the length of the occurrence in the wording `format_minutes` uses.
     pub duration_label: String,
     #[serde(skip)]
     pub(crate) local_date: Date,

@@ -7,7 +7,6 @@ use crate::{
 
 const AGENDA_EXTRA_DAYS: usize = 41;
 
-/// Agenda over the loaded calendars matching `filter`, built purely from `events_in_calendars`.
 pub fn agenda_in_calendars(
     calendars: &[Calendar],
     first_day: Date,

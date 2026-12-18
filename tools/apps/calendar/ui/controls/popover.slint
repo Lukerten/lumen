@@ -1,10 +1,6 @@
-// Disclosure field plus an in-window popover list. The popover is drawn by the owner on top
-// of its content; keyboard focus stays on the anchor, which forwards ↑/↓/Return/Esc.
 import { Theme } from "../theme.slint";
 import { Chevron, FieldMetrics, FieldSurface } from "field-surface.slint";
 
-// Button-like field showing the current choice with a ⌄ that flips while open.
-// Space, Return, ↓ or Alt+↓ request the list.
 export component SelectField inherits FieldSurface {
     in property <string> text;
     in property <color> dot-color;
@@ -71,14 +67,12 @@ export component SelectField inherits FieldSurface {
     }
 }
 
-// Floating list surface. Enters with fade + 0.97→1 scale from the top (120ms), exits in 80ms.
 export component PopoverSurface inherits Rectangle {
     in property <bool> open;
     in property <length> row-height: Theme.em * 2.1;
     in property <int> row-count;
     property <length> inset: Theme.em * 0.25;
 
-    // Scrolls so row `index` is visible; centered when `center` is set.
     public function reveal(index: int, center: bool) {
         let row-top = index * root.row-height;
         let viewport = list.height;
@@ -117,7 +111,6 @@ export component PopoverSurface inherits Rectangle {
         }
     ]
 
-    // Swallow clicks between rows so they do not reach the dismiss layer.
     TouchArea { }
 
     list := Flickable {
@@ -134,7 +127,6 @@ export component PopoverSurface inherits Rectangle {
     }
 }
 
-// One pickable row: optional color dot, label, muted detail and ✓ for the current value.
 export component PopoverRow inherits Rectangle {
     in property <string> text;
     in property <string> detail;

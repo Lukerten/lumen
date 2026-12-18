@@ -12,7 +12,6 @@
       package = perSystem.self.formatter;
     };
   };
-  # calendar (Slint): winit and FemtoVG dlopen these at runtime.
   calendarRuntimeLibraries = [
     pkgs.wayland
     pkgs.libxkbcommon

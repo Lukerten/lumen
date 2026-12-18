@@ -129,7 +129,6 @@ fn make_event(
     Ok((component, timezone))
 }
 
-/// One DTSTART or DTEND content line, with the parameters its shape needs.
 fn time_line(name: &str, time: &IcalTime) -> String {
     match time {
         IcalTime::Date(_) => format!("{name};VALUE=DATE:{}", time.to_value()),

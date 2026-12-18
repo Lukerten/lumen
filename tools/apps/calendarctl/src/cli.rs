@@ -252,6 +252,11 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                 event_is_recurring(&root, &movement.calendar, &movement.uid).map_err(cli_error)?;
             let scope = mutation_scope(recurring, movement.scope)?;
             let recurrence_id = recurrence_id_for(scope, movement.recurrence_id)?;
+            let patch = EventPatch {
+                start: Some(movement.start.clone()),
+                end: movement.end.clone(),
+                ..EventPatch::default()
+            };
             let result = move_event(
                 &root,
                 &movement.calendar,
@@ -259,8 +264,7 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                 &movement.uid,
                 recurrence_id.as_deref(),
                 scope,
-                &movement.start,
-                movement.end.as_deref(),
+                &patch,
             )
             .map_err(cli_error)?;
             print_warnings(&result.warnings);
@@ -297,7 +301,6 @@ fn write_calendars(root: &Path, config_path: &Path) -> Result<(), Box<dyn Error>
     })
 }
 
-/// Explicit --root/--config flags win over the shared environment defaults.
 fn calendar_paths(root: Option<PathBuf>, config: Option<PathBuf>) -> io::Result<CalendarPaths> {
     if let (Some(root), Some(config)) = (&root, &config) {
         return Ok(CalendarPaths {

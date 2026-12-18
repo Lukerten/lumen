@@ -26,8 +26,6 @@ Item {
                 return configuredScreen;
         }
 
-        // Hyprland has no separately designated primary output; its currently
-        // focused monitor is the live default output for notifications.
         const focusedName = Compositor.focusedMonitorName;
         return screens.find(screen => screen.name === focusedName) ?? screens[0] ?? null;
     }

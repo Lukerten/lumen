@@ -27,8 +27,6 @@ YamlFile {
     readonly property int barMargin: requireKey("bar.margin")
     readonly property string barBackground: optionalKey("bar.background") ?? background
     readonly property string barColor: optionalKey("bar.color") ?? color
-    // Notification config was added after the original YAML format; every
-    // accessor is optional so older config files continue to work.
     readonly property bool notificationsEnable: optionalKey("notifications.enable") ?? false
     readonly property string notificationsBackground: optionalKey("notifications.background") ?? background
     readonly property string notificationsColor: optionalKey("notifications.color") ?? color
@@ -47,7 +45,6 @@ YamlFile {
     readonly property var barLeft: requireKey("bar.layout.left")
     readonly property var barCenter: requireKey("bar.layout.center")
     readonly property var barRight: requireKey("bar.layout.right")
-    // Only font.family and font.size are configured; the three bar sizes are derived here.
     readonly property string fontFamily: requireKey("font.family")
 
     readonly property int fontSizeMedium: requireKey("font.size")
@@ -65,7 +62,6 @@ YamlFile {
         return optionalKey("services." + slug + ".enable") ?? true;
     }
 
-    // Action defaults from each module.json, exported by lumen-launch.sh.
     readonly property var moduleDefaults: parseModuleDefaults()
 
     function parseModuleDefaults() {
@@ -75,7 +71,6 @@ YamlFile {
         return JSON.parse(text);
     }
 
-    // Only what the user set; module.json defaults are not applied here.
     function configuredOption(slug, option) {
         return optionalKey("modules." + slug + "." + option);
     }

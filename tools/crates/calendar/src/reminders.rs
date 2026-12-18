@@ -1,11 +1,15 @@
-use std::{fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+};
 
 use ical::{alarm::IcalAlarms, recur::IcalRecurDateTime, tree::cst::IcalCst, tz::IcalTz};
 
 use crate::{
-    Calendar, Date,
+    Calendar, Date, load_calendars,
     series::{Series, has_alarms, series_in},
-    source::{collect_direct_ics_files, local_datetime, property_text, property_true},
+    source::{collect_direct_ics_files, local_datetime, property_true},
 };
 
 mod time;
@@ -38,6 +42,132 @@ pub struct Reminder {
 pub struct ReminderQueryResult {
     pub reminders: Vec<Reminder>,
     pub warnings: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct ReminderSchedule {
+    calendars: Vec<Calendar>,
+    files: BTreeMap<PathBuf, Vec<Reminder>>,
+    until: i64,
+}
+
+impl ReminderSchedule {
+    pub fn load(
+        root: &Path,
+        settings: &Path,
+        from: i64,
+    ) -> Result<(Self, Vec<String>), std::io::Error> {
+        let discovery = load_calendars(root, settings)?;
+        let until = from.saturating_add(86_400);
+        let mut schedule = Self {
+            calendars: discovery.calendars,
+            files: BTreeMap::new(),
+            until,
+        };
+        let mut warnings = discovery.warnings;
+        for calendar in schedule
+            .calendars
+            .iter()
+            .filter(|calendar| calendar.visible)
+        {
+            for path in collect_direct_ics_files(calendar.path())? {
+                Self::load_file(
+                    &mut schedule.files,
+                    until,
+                    calendar,
+                    path,
+                    from,
+                    &mut warnings,
+                );
+            }
+        }
+        Ok((schedule, warnings))
+    }
+
+    pub fn until(&self) -> i64 {
+        self.until
+    }
+
+    pub fn reminders(&self) -> impl Iterator<Item = &Reminder> {
+        self.files.values().flatten()
+    }
+
+    pub fn retain_after(&mut self, now: i64) {
+        self.files.retain(|_, items| {
+            items.retain(|reminder| reminder.scheduled_at > now);
+            !items.is_empty()
+        });
+    }
+
+    pub fn apply_changes(
+        &mut self,
+        paths: BTreeSet<PathBuf>,
+        root: &Path,
+        settings: &Path,
+        from: i64,
+    ) -> (bool, Vec<String>) {
+        let mut warnings = Vec::new();
+        for path in paths {
+            if path == settings
+                || Some(path.as_path()) == settings.parent()
+                || (path.starts_with(root)
+                    && (path == root
+                        || path.is_dir()
+                        || path.ends_with("displayname")
+                        || self
+                            .calendars
+                            .iter()
+                            .any(|calendar| calendar.path().starts_with(&path))))
+            {
+                return (true, warnings);
+            }
+            if !path.starts_with(root)
+                || !path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("ics"))
+            {
+                continue;
+            }
+            let Some(calendar) = self
+                .calendars
+                .iter()
+                .find(|calendar| Some(calendar.path()) == path.parent())
+            else {
+                return (true, warnings);
+            };
+            self.files.remove(&path);
+            if calendar.visible
+                && path
+                    .symlink_metadata()
+                    .is_ok_and(|metadata| metadata.is_file())
+            {
+                Self::load_file(
+                    &mut self.files,
+                    self.until,
+                    calendar,
+                    path,
+                    from,
+                    &mut warnings,
+                );
+            }
+        }
+        (false, warnings)
+    }
+
+    fn load_file(
+        files: &mut BTreeMap<PathBuf, Vec<Reminder>>,
+        until: i64,
+        calendar: &Calendar,
+        path: PathBuf,
+        from: i64,
+        warnings: &mut Vec<String>,
+    ) {
+        let result = file_reminders(calendar, &path, from, until);
+        warnings.extend(result.warnings);
+        if !result.reminders.is_empty() {
+            files.insert(path, result.reminders);
+        }
+    }
 }
 
 pub fn reminders_until(
@@ -125,10 +255,14 @@ fn collect_component_reminders(
     result: &mut ReminderQueryResult,
 ) {
     let zones = IcalTz::of_components(components);
-    for series in series_in(components, &zones) {
-        let title = property_text(series.master, "SUMMARY")
-            .unwrap_or("(untitled event)")
-            .to_owned();
+    let mut series_warnings = Vec::new();
+    let series = series_in(components, &zones, &mut series_warnings);
+    result.warnings.extend(
+        series_warnings
+            .into_iter()
+            .map(|warning| format!("{}: {warning}", path.display())),
+    );
+    for series in series {
         let alarms = IcalAlarms::of_uid(components, series.uid, &zones);
         for problem in alarms.problems() {
             result.warnings.push(format!(
@@ -164,18 +298,8 @@ fn collect_component_reminders(
                     .find(|item| item.recurrence.id == id)
             });
             let occurrence_override = firing.occurrence.and_then(|id| series.override_for(id));
-            let event_title = occurrence_override
-                .and_then(|item| item.title.as_deref())
-                .or_else(|| alarm_owner.and_then(|item| item.title.as_deref()))
-                .unwrap_or(&title);
-            let context_component = firing
-                .occurrence
-                .and_then(|id| {
-                    series
-                        .overrides
-                        .iter()
-                        .find(|item| item.recurrence.id == id)
-                })
+            let event_title = series.title_for(occurrence_override.or(alarm_owner));
+            let context_component = occurrence_override
                 .map(|item| item.component)
                 .or_else(|| alarm_owner.map(|item| item.component))
                 .unwrap_or(series.master);
@@ -205,8 +329,6 @@ fn collect_component_reminders(
     }
 }
 
-/// Reminders for events without VALARMs: one hour before each occurrence, unless the event
-/// opted out or is overridden.
 fn collect_fallback_reminders(
     series: &Series<'_>,
     zones: &[IcalTz],
@@ -221,17 +343,12 @@ fn collect_fallback_reminders(
     let through = until
         .saturating_add(FALLBACK_SECONDS)
         .saturating_add(EVENT_RANGE_PADDING);
-    let title = property_text(series.master, "SUMMARY").unwrap_or("(untitled event)");
-
-    for occurrence in series.timeline.expand(from, through) {
-        let override_info = series.override_for(occurrence.id);
-        if override_info.is_some_and(|item| item.cancelled || item.has_alarms || item.no_reminder) {
+    for resolved in series.occurrences(from, through) {
+        let occurrence = resolved.occurrence;
+        if resolved.cancelled() || resolved.has_alarms() || resolved.no_reminder() {
             continue;
         }
-        let timezone = override_info
-            .and_then(|item| item.timezone.as_deref())
-            .or(series.timezone.as_deref());
-        let zone = timezone.and_then(|id| zones.iter().find(|zone| zone.id == id));
+        let zone = resolved.zone(zones);
         let local_start = local_datetime(occurrence.start, zone);
         let start = if occurrence.date {
             match all_day_midnight(Date::from_civil(local_start)) {
@@ -252,9 +369,7 @@ fn collect_fallback_reminders(
             continue;
         }
 
-        let event_title = override_info
-            .and_then(|item| item.title.as_deref())
-            .unwrap_or(title);
+        let event_title = resolved.title();
         result.reminders.push(Reminder {
             id: ReminderId {
                 calendar_id: calendar.id.clone(),

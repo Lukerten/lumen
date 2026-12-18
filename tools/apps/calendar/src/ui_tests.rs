@@ -1,6 +1,3 @@
-//! Headless pointer tests: every path into the editor must react to a real mouse click,
-//! not only to accessibility actions.
-
 use std::cell::RefCell;
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, init_no_event_loop};
@@ -93,7 +90,6 @@ fn saving_an_opened_event_unchanged_reaches_the_backend() {
         CHIP_LABEL
     );
     click(&app, "Save");
-    // The bench backend rejects writes, so reaching it proves the prefilled draft was valid.
     assert_eq!(
         app.global::<WorkspaceGlobal>().get_error_text(),
         "Bench mode is read-only"
@@ -109,7 +105,6 @@ fn clicking_move_opens_the_editor_in_move_mode() {
 }
 
 fn editor_calendar_name(app: &AppWindow) -> String {
-    // Runs pending `changed` handlers, as one event-loop iteration would.
     slint::platform::update_timers_and_animations();
     ElementQuery::from_root(app)
         .match_accessible_role(AccessibleRole::Combobox)
@@ -135,8 +130,6 @@ fn moving_a_second_event_while_the_move_editor_is_open_shows_the_second_event() 
         .find(|event| event.calendar_id != first.calendar_id)
         .expect("week has an event in another calendar")
         .clone();
-    // Reading the calendar field after each open makes the editor instantiate in between,
-    // as a rendered frame would.
     for event in [first, second.clone()] {
         global.invoke_open_event(event.clone());
         global.invoke_open_editor(EditorAction::Move);
@@ -185,7 +178,6 @@ fn field_value(app: &AppWindow, label: &str) -> String {
         .into()
 }
 
-/// Clicks the first segment of a date or time field, just inside its left edge.
 fn click_first_segment(app: &AppWindow, label: &str) {
     const INSIDE_LEFT_EDGE: f32 = 16.0;
     let field = ElementHandle::find_by_accessible_label(app, label)
@@ -254,7 +246,6 @@ fn saving_a_new_event_without_title_shows_the_message_and_stays_in_the_editor() 
     );
 }
 
-/// Bench data whose calendar order can be changed, like the disk backend's config.
 struct ReorderableBackend {
     bench: BenchBackend,
     calendars: RefCell<Vec<CalendarEntry>>,
@@ -312,7 +303,6 @@ fn press_down(app: &AppWindow) {
         .dispatch_event(WindowEvent::KeyPressed { text: key.clone() });
     app.window()
         .dispatch_event(WindowEvent::KeyReleased { text: key });
-    // Runs the `changed` handler that hands the focus to the moved row.
     slint::platform::update_timers_and_animations();
 }
 
@@ -328,7 +318,6 @@ fn keyboard_reorder_keeps_the_focus_on_the_moved_calendar() {
         .invoke_accessible_default_action();
     press_down(&app);
     assert_eq!(calendar_ids(&app)[1], first);
-    // Only a focus that followed the calendar moves it on; otherwise the swap would undo itself.
     press_down(&app);
     assert_eq!(calendar_ids(&app)[2], first);
     assert!(

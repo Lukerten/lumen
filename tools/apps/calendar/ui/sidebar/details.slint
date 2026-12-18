@@ -5,7 +5,6 @@ import { EditorAction, RecurrenceScope } from "../types.slint";
 import { Button } from "../controls/button.slint";
 import { BackLink } from "../controls/toggles.slint";
 
-// Delete confirmation; recurring events pick a scope first (All / This & future / This only).
 component DeleteConfirm inherits Rectangle {
     in property <bool> recurring;
     in-out property <RecurrenceScope> scope: RecurrenceScope.all;
@@ -27,7 +26,6 @@ component DeleteConfirm inherits Rectangle {
             font-size: Theme.em * 0.78;
             wrap: word-wrap;
         }
-        // Stacked: three labels side by side overflow the narrow sidebar.
         if root.recurring: VerticalLayout {
             spacing: Theme.em * 0.25;
             Button {
@@ -65,8 +63,6 @@ component DeleteConfirm inherits Rectangle {
     }
 }
 
-// Selected event: back link, title, time, calendar, location,
-// description, Edit / Move and a confirmed Delete.
 export component DetailsPanel inherits Rectangle {
     property <bool> confirming-delete;
     property <RecurrenceScope> delete-scope: RecurrenceScope.all;

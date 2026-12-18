@@ -15,7 +15,6 @@ Item {
     }
     readonly property bool scrolling: root.contentHeight > root.height
 
-    // Width belongs to the parent viewport; content never drives the menu wider.
     implicitWidth: 0
     implicitHeight: root.contentHeight
     clip: true

@@ -1,9 +1,7 @@
-// "When" group of the editor: start/end rows (date captioned inside the field), then the all-day checkbox and duration.
-// Moving the start moves the end with it, keeping the event's total duration.
 import { EditorPopover } from "editor-popover.slint";
 import { Theme } from "../theme.slint";
 import { Workspace } from "../workspace.slint";
-import { DraftField, EventDraftUi } from "../types.slint";
+import { DraftField, EventDraftUi, TimeEdit } from "../types.slint";
 import { DateField, TimeField } from "../controls/segmented-field.slint";
 import { Checkbox } from "../controls/toggles.slint";
 import { FieldMetrics } from "../controls/field-surface.slint";
@@ -47,10 +45,10 @@ export component WhenGroup inherits VerticalLayout {
     public function pick-time(which: EditorPopover, time: string) {
         if which == EditorPopover.start-time {
             start-time-field.set-value(time);
-            root.follow-start();
+            root.update-time(TimeEdit.start-time);
         } else {
             end-time-field.set-value(time);
-            root.remember-duration();
+            root.update-time(TimeEdit.end-time);
         }
         root.edited();
     }
@@ -67,38 +65,24 @@ export component WhenGroup inherits VerticalLayout {
         }
     }
 
-    // Puts the end `duration-minutes` after the start; all-day events keep their day count.
-    function follow-start() {
-        if start-date-field.value == "" {
-            return;
-        }
-        if root.all-day || start-time-field.value == "" {
-            root.keep-end-after-start();
-            return;
-        }
-        let end = Workspace.end-after-duration(start-date-field.value, start-time-field.value, root.duration-minutes);
-        end-date-field.set-value(end.date);
-        end-time-field.set-value(end.time);
-    }
-
-    function remember-duration() {
-        if root.total-minutes > 0 {
-            root.duration-minutes = root.total-minutes;
-        }
-    }
-
-    function keep-end-after-start() {
-        let kept = Workspace.keep-end-date(start-date-field.value, end-date-field.value);
-        if kept != end-date-field.value {
-            end-date-field.set-value(kept);
-        }
+    function update-time(edit: TimeEdit) {
+        let update = Workspace.update-time(
+            root.all-day,
+            start-date-field.value,
+            start-time-field.value,
+            end-date-field.value,
+            end-time-field.value,
+            root.duration-minutes,
+            edit,
+        );
+        root.duration-minutes = update.duration-minutes;
+        end-date-field.set-value(update.end-date);
+        end-time-field.set-value(update.end-time);
     }
 
     function set-all-day(all-day: bool) {
         root.all-day = all-day;
-        if start-date-field.value != "" {
-            root.keep-end-after-start();
-        }
+        root.update-time(TimeEdit.all-day);
         root.edited();
     }
 
@@ -116,7 +100,6 @@ export component WhenGroup inherits VerticalLayout {
             font-size: Theme.em * 0.72;
         }
         start-date-field := DateField {
-            // Pin to the row's left edge: unpinned, the field sat ~46px in and ran under the time field.
             x: 0;
             label: "Start date";
             caption: "Starts";
@@ -124,7 +107,7 @@ export component WhenGroup inherits VerticalLayout {
             width: parent.width - (root.all-day ? 0px : root.time-width + root.column-gap);
             today: root.today;
             edited => {
-                root.follow-start();
+                root.update-time(TimeEdit.start-date);
                 root.edited();
             }
             completed => {
@@ -143,7 +126,7 @@ export component WhenGroup inherits VerticalLayout {
             visible: !root.all-day;
             list-open: root.open-list == EditorPopover.start-time;
             edited => {
-                root.follow-start();
+                root.update-time(TimeEdit.start-time);
                 root.edited();
             }
             completed => { end-date-field.focus-first-open(); }
@@ -156,7 +139,6 @@ export component WhenGroup inherits VerticalLayout {
         height: root.row-height;
 
         end-date-field := DateField {
-            // Pin to the row's left edge: unpinned, the field sat ~46px in and ran under the time field.
             x: 0;
             label: "End date";
             caption: "Ends";
@@ -164,7 +146,7 @@ export component WhenGroup inherits VerticalLayout {
             width: parent.width - (root.all-day ? 0px : root.time-width + root.column-gap);
             today: root.today;
             edited => {
-                root.remember-duration();
+                root.update-time(TimeEdit.end-date);
                 root.edited();
             }
             completed => {
@@ -182,7 +164,7 @@ export component WhenGroup inherits VerticalLayout {
             force-invalid: root.end-time-invalid;
             list-open: root.open-list == EditorPopover.end-time;
             edited => {
-                root.remember-duration();
+                root.update-time(TimeEdit.end-time);
                 root.edited();
             }
             accepted => { root.accepted(); }
@@ -194,7 +176,6 @@ export component WhenGroup inherits VerticalLayout {
         height: all-day-box.min-height;
 
         all-day-box := Checkbox {
-            // Stays inside the form: a negative x would push the focus ring past the scroll clip.
             x: 0;
             font-size: FieldMetrics.font-size;
             width: self.min-width;

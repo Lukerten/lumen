@@ -4,16 +4,11 @@ import { PanelMode } from "../types.slint";
 import { CalendarRow } from "calendar-row.slint";
 import { ScrollList } from "scroll-list.slint";
 
-// Calendars section under the agenda: visibility, colors and
-// drag reorder. Shown only with the agenda. Sized to its content
-// (heading directly above the rows) so the agenda above takes the flexible height.
 export component VisibilityList inherits Rectangle {
-    // Rows visible before the list scrolls.
     property <int> visible-rows: 6;
     property <length> row-height: Theme.em * 2.2;
     property <int> drag-from: -1;
     property <int> drop-index: -1;
-    // Calendar last moved with Up/Down; the row showing it after the reorder takes the focus.
     property <string> keyboard-moved-id;
     property <length> heading-height: Theme.em * 1.4;
     property <length> heading-gap: Theme.em * 0.35;

@@ -1,5 +1,3 @@
-//! Loads Lumen's base16 palette and slot assignments so the app matches the bar.
-
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
 use serde::Deserialize;
@@ -94,8 +92,6 @@ pub fn load() -> Result<ResolvedTheme, String> {
     })
 }
 
-/// Prefers the pre-parsed JSON the Nix module exports, then the YAML file on disk.
-/// JSON is valid YAML, so one parser handles both.
 fn read_yaml<T: for<'de> Deserialize<'de>>(path: PathBuf, env: &str) -> Result<Option<T>, String> {
     let text = match std::env::var(env) {
         Ok(text) if !text.is_empty() => text,

@@ -7,7 +7,6 @@ use serde::Serialize;
 
 use crate::CalendarError;
 
-/// Base16 accent slots cycled for calendars without an explicit color preference.
 pub const ACCENT_SLOTS: [&str; 8] = [
     "base08", "base09", "base0A", "base0B", "base0C", "base0D", "base0E", "base0F",
 ];

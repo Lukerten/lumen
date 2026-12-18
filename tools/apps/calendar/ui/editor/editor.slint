@@ -1,5 +1,3 @@
-// Event editor for new/edit/move: scrolling form with a pinned
-// footer, calendar and time popovers drawn above the form, keyboard handling for the whole panel.
 import { Theme } from "../theme.slint";
 import { Workspace } from "../workspace.slint";
 import { Clock, DraftField, EditorAction, EditorInitUi, EventDetailsUi, EventDraftUi, RecurrenceScope, ValidationUi } from "../types.slint";
@@ -13,7 +11,6 @@ import { WhenGroup } from "when-group.slint";
 import { FieldMetrics } from "../controls/field-surface.slint";
 import { EditorPopover } from "editor-popover.slint";
 
-// Form group that collapses to nothing when hidden; `gap` is the space above it.
 component Group inherits Rectangle {
     in property <bool> shown: true;
     in property <length> gap;
@@ -44,7 +41,6 @@ export component EditorPanel inherits FocusScope {
     property <string> calendar-id;
     property <string> calendar-name;
     property <color> calendar-color;
-    // Row of the chosen calendar in `Workspace.calendars`, -1 when not known.
     property <int> calendar-index: -1;
 
     property <EventDraftUi> draft: {
@@ -59,7 +55,6 @@ export component EditorPanel inherits FocusScope {
         location: location.text,
     };
     property <ValidationUi> validation: Workspace.validate-draft(root.draft, root.scope);
-    // Message and field shown since the last save attempt, cleared by any edit.
     property <string> validation-error;
     property <DraftField> flagged-field: DraftField.none;
 
@@ -76,7 +71,6 @@ export component EditorPanel inherits FocusScope {
         : Clock.minutes-per-day / root.slot-minutes;
 
     property <EventDetailsUi> details: Workspace.event-details;
-    // Location or notes typed since opening; late-arriving details must not overwrite them.
     property <bool> details-edited;
 
     focus-on-click: false;
@@ -126,7 +120,6 @@ export component EditorPanel inherits FocusScope {
         root.note-edit();
     }
 
-    // Back to where the editor was opened from.
     function leave() {
         if root.has-event {
             Workspace.open-event(Workspace.selected-event);
@@ -151,7 +144,6 @@ export component EditorPanel inherits FocusScope {
         Workspace.save-draft(root.draft, root.scope);
     }
 
-    // Focuses the invalid field and scrolls it into view.
     function reveal(field: DraftField) {
         if field == DraftField.title {
             title.grab-focus();
@@ -259,8 +251,6 @@ export component EditorPanel inherits FocusScope {
     }
 
     VerticalLayout {
-        // Stretching wrapper: a Flickable's own layout info would cap it at its content,
-        // leaving the footer right under the form instead of at the panel's bottom.
         Rectangle {
             vertical-stretch: 1;
 
@@ -322,7 +312,6 @@ export component EditorPanel inherits FocusScope {
                         }
                     }
 
-                    // moveEvent only persists calendar and time, so details are hidden while moving.
                     Group {
                         shown: !root.moving;
                         gap: root.group-gap;
@@ -360,11 +349,9 @@ export component EditorPanel inherits FocusScope {
             }
         }
 
-        // Pinned footer: Save stays reachable however long the form gets.
         VerticalLayout {
             spacing: Theme.em * 0.5;
 
-            // Divides the footer from form content scrolled underneath it; absent otherwise.
             Rectangle {
                 height: 1px;
                 background: form.preferred-height > scroll.height ? Theme.color-alt.with-alpha(0.12) : transparent;
@@ -396,7 +383,6 @@ export component EditorPanel inherits FocusScope {
         }
     }
 
-    // Clicking anywhere outside an open popover closes it.
     if root.popover != EditorPopover.none: TouchArea {
         clicked => { root.popover = EditorPopover.none; }
         scroll-event => { return accept; }

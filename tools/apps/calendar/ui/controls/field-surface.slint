@@ -1,14 +1,11 @@
-// The one input surface shared by every editor field, so their boxes and text line up.
 import { Theme } from "../theme.slint";
 
 export global FieldMetrics {
     out property <length> height: Theme.em * 2.5;
-    // Left/right inset of a field's text; every field's content starts here.
     out property <length> inset: Theme.em * 0.7;
     out property <length> font-size: Theme.em * 0.85;
 }
 
-// Subtle filled box with a faint border: accent while focused, error when invalid.
 export component FieldSurface inherits Rectangle {
     in property <bool> focused;
     in property <bool> invalid;
@@ -20,7 +17,6 @@ export component FieldSurface inherits Rectangle {
     animate border-color { duration: 120ms; easing: ease-out; }
 }
 
-// Trailing disclosure chevron, drawn so it sits on the field's centre line; flips while open.
 export component Chevron inherits Rectangle {
     in property <bool> open;
 

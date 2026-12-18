@@ -7,7 +7,6 @@
 with lib; let
   cfg = config.programs.lumen;
   mkConfig = (pkgs.formats.yaml {}).generate;
-  # One set of derivations shared by the wrapped package and the user units.
   lumenPackages = {
     lumen = pkgs.callPackage ../../../packages/lumen.nix {};
     calendard = pkgs.callPackage ../../../packages/calendard.nix {};

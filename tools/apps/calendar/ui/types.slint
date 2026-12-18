@@ -1,102 +1,68 @@
-// Shared data shapes between Rust and the UI. Rust fills them (see src/presenter.rs);
-// the UI only reads them and reports user intent back through `Workspace` callbacks.
-// Dates are ISO strings: "YYYY-MM-DD"; moments are "YYYY-MM-DDTHH:MM:SS" (timed)
-// or "YYYY-MM-DD" (all-day, end exclusive) — the formats the calendar crate accepts.
-
-// One calendar in the sidebar, in user-chosen order.
 export struct CalendarUi {
     id: string,
     name: string,
     color: color,
-    // Base16 slot backing `color`, e.g. "base0D".
     color-slot: string,
     visible: bool,
 }
 
-// A pickable Base16 color for calendars.
 export struct ColorSlotUi {
     slot: string,
     color: color,
 }
 
-// One event occurrence; pass it back unchanged to `open-event` / `move-event`.
 export struct EventUi {
     calendar-id: string,
     calendar-name: string,
     uid: string,
-    // Original slot of a recurring occurrence; empty for single events.
     recurrence-id: string,
-    // True if this occurrence belongs to a series; mutations then need a scope.
     recurring: bool,
     title: string,
     color: color,
     all-day: bool,
     local-start: string,
     local-end: string,
-    // Day the occurrence starts on.
     date: string,
-    // "09:00 – 10:30" or "All day".
     time-label: string,
-    // "90 minutes", "2 hours" or "All day".
     duration-label: string,
 }
 
-// One day of the month grid or week header.
 export struct DayCellUi {
     date: string,
-    // Day of month, e.g. "17".
     day-label: string,
-    // Short weekday, e.g. "Thu".
     weekday-label: string,
-    // False for leading/trailing days outside the shown month.
     in-period: bool,
     is-today: bool,
     is-selected: bool,
-    // Occurrences on this day that did not fit the cell (month view "+N"); 0 elsewhere.
     overflow: int,
 }
 
-// An event laid out across grid columns: a multi-day bar (one per week row) or a
-// single-day chip. Positions come from Rust (src/month.rs, src/week.rs).
 export struct SpanItemUi {
     event: EventUi,
-    // Week row of the month grid; 0 in the week view.
     row: int,
-    // First column, 0 = Monday.
     column: int,
-    // Columns covered, ≥ 1.
     span: int,
-    // Stacking slot inside the row, 0 = topmost.
     lane: int,
-    // True for a tinted bar; false for a dot-and-title chip.
     is-bar: bool,
-    // The event continues past the left / right edge of this row (square ends there).
     continues-before: bool,
     continues-after: bool,
 }
 
-// A timed block positioned in the week grid.
 export struct WeekEventUi {
     event: EventUi,
-    // 0 = Monday … 6 = Sunday.
     day: int,
-    // Minutes since midnight.
     start-minute: int,
     end-minute: int,
-    // Side-by-side slot among overlapping events of the day, and how many slots they share.
     lane: int,
     lane-count: int,
 }
 
-// Extended fields of the selected event; `loaded` is false until Rust has read them.
 export struct EventDetailsUi {
     loaded: bool,
     description: string,
     location: string,
 }
 
-// Editor fields as entered, validated in Rust (src/draft.rs). Dates are "YYYY-MM-DD", times
-// "HH:MM", empty while incomplete; end-date is the inclusive last day. Empty description/location means "none".
 export struct EventDraftUi {
     calendar-id: string,
     title: string,
@@ -109,77 +75,60 @@ export struct EventDraftUi {
     location: string,
 }
 
-// Editor field a validation message points at.
 export enum DraftField { none, title, calendar, start-date, start-time, end-time, end-date, scope }
 
-// Result of `Workspace.validate-draft`.
 export struct ValidationUi {
-    // First failing rule, "" when the draft can be saved.
     message: string,
     field: DraftField,
-    // End time at or before the start time on the same day, shown while typing.
     end-time-invalid: bool,
 }
 
 export enum ViewMode { month, week }
 
-// Sidebar content.
 export enum PanelMode { agenda, detail, edit }
 
-// What the editor does while the panel is `edit`.
 export enum EditorAction {
-    // Blank event on the selected date.
     new,
-    // Title, notes, place, time and calendar of the selected event.
     edit,
-    // Only time and calendar of the selected event.
     move,
 }
 
-// Which occurrences of a recurring event a change applies to.
 export enum RecurrenceScope {
-    // The event does not repeat.
     not-recurring,
     all,
-    // This occurrence and the following ones.
     upcoming,
     instance,
 }
 
-// Digits a date field shows for "YYYY-MM-DD"; all empty for an invalid date.
 export struct DateSegmentsUi {
     day: string,
     month: string,
     year: string,
 }
 
-// End of a timed range after its start moved; `date` is "" when the start is not a date.
-export struct EditorEndUi {
-    date: string,
-    time: string,
+export enum TimeEdit { start-date, start-time, end-date, end-time, all-day }
+
+export struct TimeUpdateUi {
+    end-date: string,
+    end-time: string,
+    duration-minutes: int,
 }
 
-// Digits a time field shows for "HH:MM"; both empty for an invalid time.
 export struct TimeSegmentsUi {
     hour: string,
     minute: string,
 }
 
-// What the editor copies into its fields when it opens (src/draft.rs).
 export struct EditorInitUi {
-    // Bumped by every open_editor; the editor reloads its fields whenever it changes.
     session: int,
     draft: EventDraftUi,
     calendar-name: string,
     calendar-color: color,
-    // Row of the draft's calendar in `Workspace.calendars` for picker highlighting, -1 when not listed.
     calendar-index: int,
-    // Duration the end keeps while the start moves.
     duration-minutes: int,
     scope: RecurrenceScope,
 }
 
 export global Clock {
-    // Mirrors MINUTES_PER_DAY in src/editor_dates.rs.
     out property <int> minutes-per-day: 24 * 60;
 }

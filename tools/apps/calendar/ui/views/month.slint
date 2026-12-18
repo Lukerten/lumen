@@ -4,12 +4,7 @@ import { DayCellUi } from "../types.slint";
 import { Pressable } from "../controls/pressable.slint";
 import { EventBar, EventChip } from "event-chip.slint";
 
-// Month grid: weekday header and 6×7 day cells. Events are laid out by Rust (src/month.rs) into two lanes
-// per day: multi-day events as one bar per week row, single-day events as chips, and a
-// "+N" count for the rest.
-
 global MonthMetrics {
-    // Inset of the day number and event dots from the cell edge.
     out property <length> inset: Theme.em * 0.5;
     out property <length> top: Theme.em * 0.4;
     out property <length> number-row: Theme.em * 1.65;

@@ -1,27 +1,21 @@
-// Keyboard-editable date (dd.mm.yyyy) and time (hh:mm) fields split into digit segments.
 import { Theme } from "../theme.slint";
 import { Workspace } from "../workspace.slint";
 import { DateSegmentsUi } from "../types.slint";
 import { Chevron, FieldMetrics, FieldSurface } from "field-surface.slint";
 
-// One run of digits. Typing fills it; a full segment asks its field to move on.
 component Segment inherits Rectangle {
     in property <int> size: 2;
     in property <string> placeholder;
     in property <int> minimum;
     in property <int> maximum;
     in property <int> step: 1;
-    // Value used when stepping an empty segment.
     in property <int> fallback;
     in-out property <string> text <=> input.text;
     out property <bool> has-focus: input.has-focus;
-    // The user changed the digits (typing, stepping, padding on blur).
     callback edited();
-    // The segment is full or a separator was typed: move to the next segment.
     callback advance();
     callback move-previous();
     callback move-next();
-    // Backspace with the cursor at the start: delete into the previous segment.
     callback delete-backward();
     callback accepted();
 
@@ -48,7 +42,6 @@ component Segment inherits Rectangle {
         input.set-selection-offsets(0, 0);
     }
 
-    // Pads a single digit ("4" → "04") and expands a two-digit year ("26" → "2026").
     public function normalize() -> bool {
         if root.size == 2 && input.text.character-count == 1 {
             input.text = "0" + input.text;
@@ -69,7 +62,6 @@ component Segment inherits Rectangle {
         input.text = count >= 4 ? a + b + c : count == 3 ? a + b : count == 2 ? a : "";
     }
 
-    // Steps by `step`, snapping to it; wraps within the range, years clamp.
     public function step-by(direction: int) {
         let current = input.text.to-float();
         let snapped = input.text == "" ? root.fallback
@@ -83,7 +75,6 @@ component Segment inherits Rectangle {
         root.edited();
     }
 
-    // The digit following `prefix` in `text`; Slint strings cannot be sliced.
     pure function digit-at(text: string, prefix: string) -> string {
         return text.starts-with(prefix + "0") ? "0" : text.starts-with(prefix + "1") ? "1"
             : text.starts-with(prefix + "2") ? "2" : text.starts-with(prefix + "3") ? "3"
@@ -111,7 +102,6 @@ component Segment inherits Rectangle {
             || text == Key.Return || text == Key.Escape;
     }
 
-    // Focus highlight, centred on the digits.
     Rectangle {
         y: (parent.height - self.height) / 2;
         height: digits.preferred-height + Theme.em * 0.2;
@@ -158,7 +148,6 @@ component Segment inherits Rectangle {
         }
 
         edited => {
-            // A lead digit that cannot start a two-digit value is complete on its own.
             if root.size == 2 && self.text.character-count == 1 && self.text.to-float() * 10 > root.maximum {
                 self.text = "0" + self.text;
             }
@@ -212,7 +201,6 @@ component Segment inherits Rectangle {
         }
     }
 
-    // Clicking selects the whole segment so typing replaces it; the wheel steps only while focused.
     TouchArea {
         mouse-cursor: MouseCursor.text;
         clicked => { root.focus-all(); }
@@ -226,8 +214,6 @@ component Segment inherits Rectangle {
     }
 }
 
-// Glyph between segments, sitting on the digits' baseline; `lift` raises a glyph whose
-// font metrics place it low (":") onto the digits' optical centre.
 component Separator inherits Rectangle {
     in property <string> text;
     in property <length> lift;
@@ -244,27 +230,18 @@ component Separator inherits Rectangle {
     }
 }
 
-// dd.mm.yyyy. `value` is "YYYY-MM-DD", or "" while incomplete or not a real date.
 export component DateField inherits FieldSurface {
-    // Accessible name, e.g. "End date".
     in property <string> label;
-    // Short leading caption inside the field, e.g. "Starts".
     in property <string> caption;
-    // Width reserved for the caption, so captioned fields stacked together align their dates.
     in property <length> caption-width;
-    // "YYYY-MM-DD"; enables the "Today"/"Tomorrow" hint and empty-segment stepping.
     in property <string> today;
-    // Shows the error border regardless of the field's own state.
     in property <bool> force-invalid;
     out property <bool> has-focus: day.has-focus || month.has-focus || year.has-focus;
     out property <string> value: root.complete && Workspace.is-valid-date(root.typed-date)
         ? root.typed-date : "";
-    // Complete but not a real date, or partially filled and left.
     out property <bool> broken: root.complete ? root.value == ""
         : !root.has-focus && (day.text != "" || month.text != "" || year.text != "");
-    // The user changed the date.
     callback edited();
-    // The last segment was filled: the caller moves focus on.
     callback completed();
     callback accepted();
 
@@ -378,9 +355,7 @@ export component DateField inherits FieldSurface {
     }
 }
 
-// hh:mm with a ⌄ disclosure. `value` is "HH:MM", or "" while incomplete.
 export component TimeField inherits FieldSurface {
-    // Accessible name, e.g. "End time".
     in property <string> label;
     in property <bool> force-invalid;
     in property <bool> list-open;
@@ -391,7 +366,6 @@ export component TimeField inherits FieldSurface {
     callback edited();
     callback completed();
     callback accepted();
-    // Click on the disclosure glyph or the field background.
     callback open-list();
 
     height: FieldMetrics.height;

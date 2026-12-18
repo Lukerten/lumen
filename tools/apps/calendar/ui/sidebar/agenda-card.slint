@@ -2,8 +2,6 @@ import { Theme } from "../theme.slint";
 import { EventUi } from "../types.slint";
 import { Pressable } from "../controls/pressable.slint";
 
-// One occurrence in the agenda: color bar, time, title, calendar · duration.
-// All-day events already say "All day" on the time line, so their meta line is just the calendar.
 export component AgendaCard inherits Pressable {
     in property <EventUi> event;
 

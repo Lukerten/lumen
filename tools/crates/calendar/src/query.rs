@@ -13,8 +13,6 @@ pub struct CalendarFilter {
     pub include_hidden: bool,
 }
 
-/// Events of the calendars matching `filter`. Hidden calendars are excluded
-/// unless `filter.include_hidden` is set.
 pub fn events_in_calendars(
     calendars: &[Calendar],
     range: DateRange,

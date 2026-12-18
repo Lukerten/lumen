@@ -8,7 +8,6 @@ const ROOT_OVERRIDE_VARIABLE: &str = "LUMEN_CALENDAR_DIR";
 const DEFAULT_ROOT_FOLDER: &str = "Calendars";
 const CONFIG_FILE: &str = "lumen/calendar.yaml";
 
-/// Calendar root directory and settings file shared by every calendar tool.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CalendarPaths {
     pub root: PathBuf,
@@ -16,8 +15,6 @@ pub struct CalendarPaths {
 }
 
 impl CalendarPaths {
-    /// `$LUMEN_CALENDAR_DIR` (default `~/Calendars`) and
-    /// `$XDG_CONFIG_HOME/lumen/calendar.yaml` (default `~/.config/...`).
     pub fn from_env() -> io::Result<Self> {
         Self::from_lookup(|name| std::env::var_os(name))
     }
@@ -43,7 +40,6 @@ impl CalendarPaths {
     }
 }
 
-/// `$XDG_CONFIG_HOME`, or `~/.config` when it is unset or empty.
 pub fn config_home() -> io::Result<PathBuf> {
     config_home_from(|name| std::env::var_os(name))
 }

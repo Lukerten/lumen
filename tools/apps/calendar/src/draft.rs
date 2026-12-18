@@ -1,6 +1,3 @@
-//! Validation of the editor's field values and their conversion into `EventValues`.
-//! The editor shows these messages live and saving enforces the same rules.
-
 use calendar::RecurrenceScope;
 use jiff::civil::{Date, Time};
 
@@ -14,8 +11,6 @@ use crate::{
     period::add_days,
 };
 
-/// Editor field values. Dates are "YYYY-MM-DD", times "HH:MM", either empty when the field
-/// is incomplete; `end_date` is the inclusive last day of all-day events.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EventDraft {
     pub calendar_id: String,
@@ -29,21 +24,16 @@ pub struct EventDraft {
     pub location: Option<String>,
 }
 
-/// Length the end follows the start with when the event gives no usable duration.
 pub const DEFAULT_DURATION_MINUTES: i32 = 60;
-/// Times a blank or all-day draft offers once the user switches to a timed event.
 const DEFAULT_START_TIME: &str = "09:00";
 const DEFAULT_END_TIME: &str = "10:00";
 
-/// What the editor shows when it opens: the draft split into its fields, and the
-/// duration the end keeps while the user moves the start.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InitialDraft {
     pub draft: EventDraft,
     pub duration_minutes: i32,
 }
 
-/// A new event on `date` in `calendar_id` ("" when there is no calendar yet).
 pub fn blank_draft(date: Date, calendar_id: &str) -> InitialDraft {
     InitialDraft {
         draft: EventDraft {
@@ -58,7 +48,6 @@ pub fn blank_draft(date: Date, calendar_id: &str) -> InitialDraft {
     }
 }
 
-/// An existing event; all-day ends become inclusive and keep the default times for a later switch.
 pub fn event_draft(event: &Occurrence, details: Option<&EventDetails>) -> InitialDraft {
     let range = editor_range(event.when);
     let all_day = event.all_day();
@@ -83,7 +72,6 @@ pub fn event_draft(event: &Occurrence, details: Option<&EventDetails>) -> Initia
     }
 }
 
-/// Minutes from start to end of a timed draft, across midnight; `None` when not positive.
 fn timed_duration(draft: &EventDraft) -> Option<i32> {
     if draft.all_day {
         return None;
@@ -97,14 +85,27 @@ fn timed_duration(draft: &EventDraft) -> Option<i32> {
     (minutes > 0).then_some(minutes)
 }
 
-/// The end the editor sets when a timed start moves; `date` is "" for a non-date start.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct EndFields {
     pub date: String,
     pub time: String,
 }
 
-/// Minutes the editor's range spans; 0 while any of its four fields is incomplete.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TimeEdit {
+    StartDate,
+    StartTime,
+    EndDate,
+    EndTime,
+    AllDay,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TimeUpdate {
+    pub end: EndFields,
+    pub duration_minutes: i32,
+}
+
 pub fn span_minutes(start_date: &str, start_time: &str, end_date: &str, end_time: &str) -> i32 {
     if [start_date, start_time, end_date, end_time]
         .iter()
@@ -115,8 +116,7 @@ pub fn span_minutes(start_date: &str, start_time: &str, end_date: &str, end_time
     minutes_between(start_date, start_time, end_date, end_time)
 }
 
-/// The end a timed event keeps `duration_minutes` after its start, carrying into later days.
-pub fn end_after_duration(start_date: &str, start_time: &str, duration_minutes: i32) -> EndFields {
+fn end_after_duration(start_date: &str, start_time: &str, duration_minutes: i32) -> EndFields {
     let end = minutes_of(start_time) + duration_minutes;
     let days = end.div_euclid(MINUTES_PER_DAY);
     EndFields {
@@ -125,9 +125,7 @@ pub fn end_after_duration(start_date: &str, start_time: &str, duration_minutes: 
     }
 }
 
-/// The end date an all-day or untimed range keeps after its start: the end moves onto the start
-/// day when it is blank or before it, and is otherwise unchanged.
-pub fn keep_end_date(start_date: &str, end_date: &str) -> String {
+fn keep_end_date(start_date: &str, end_date: &str) -> String {
     if end_date.is_empty() || days_between(start_date, end_date) < 0 {
         start_date.to_owned()
     } else {
@@ -135,17 +133,50 @@ pub fn keep_end_date(start_date: &str, end_date: &str) -> String {
     }
 }
 
-/// What the draft is checked against besides its own fields.
+pub fn update_time(
+    all_day: bool,
+    start_date: &str,
+    start_time: &str,
+    end_date: &str,
+    end_time: &str,
+    duration_minutes: i32,
+    edit: TimeEdit,
+) -> TimeUpdate {
+    let mut end = EndFields {
+        date: end_date.to_owned(),
+        time: end_time.to_owned(),
+    };
+    let mut duration_minutes = duration_minutes;
+    match edit {
+        TimeEdit::StartDate | TimeEdit::StartTime if start_date.is_empty() => {}
+        TimeEdit::StartDate | TimeEdit::StartTime
+            if !start_date.is_empty() && !all_day && !start_time.is_empty() =>
+        {
+            end = end_after_duration(start_date, start_time, duration_minutes);
+        }
+        TimeEdit::StartDate | TimeEdit::StartTime | TimeEdit::AllDay => {
+            end.date = keep_end_date(start_date, end_date);
+        }
+        TimeEdit::EndDate | TimeEdit::EndTime => {
+            let span = span_minutes(start_date, start_time, end_date, end_time);
+            if span > 0 {
+                duration_minutes = span;
+            }
+        }
+    }
+    TimeUpdate {
+        end,
+        duration_minutes,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct DraftRules {
-    /// Moving keeps the title, so only new and edited events need one.
     pub requires_title: bool,
-    /// Calendar of the recurring event being changed, which may only move as a whole.
     pub series_calendar: Option<String>,
     pub scope: Option<RecurrenceScope>,
 }
 
-/// The first rule a draft breaks, in the order the editor reports them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DraftError {
     MissingTitle,
@@ -158,7 +189,6 @@ pub enum DraftError {
     PartialSeriesCalendarChange,
 }
 
-/// The editor field a `DraftError` points at, so the editor can flag and reveal it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DraftField {
     Title,
@@ -199,8 +229,6 @@ impl DraftError {
     }
 }
 
-/// Checks the draft and builds the stored values: trimmed title, timed moments
-/// "YYYY-MM-DDTHH:MM:SS" or all-day dates with an exclusive end.
 pub fn validate(draft: &EventDraft, rules: &DraftRules) -> Result<EventValues, DraftError> {
     let title = draft.title.trim();
     if rules.requires_title && title.is_empty() {
@@ -248,8 +276,6 @@ fn timed_range(draft: &EventDraft, start_date: Date) -> Result<(String, String),
     Ok((moment(start_date, start_time), moment(end_date, end_time)))
 }
 
-/// A timed event ending on its start day at or before its start time; checked independently
-/// of the other rules so the editor can flag the end time while the user types.
 pub fn end_time_not_after_start(draft: &EventDraft) -> bool {
     if draft.all_day {
         return false;
@@ -267,7 +293,6 @@ pub fn end_time_not_after_start(draft: &EventDraft) -> bool {
     }
 }
 
-/// A timed range that ends on its start day at or before the start time.
 fn ends_before_it_starts(
     start_date: Date,
     end_date: Date,
@@ -277,15 +302,15 @@ fn ends_before_it_starts(
     end_date == start_date && end_time <= start_time
 }
 
-/// An empty end date means a single day.
 fn all_day_range(draft: &EventDraft, start_date: Date) -> Result<(String, String), DraftError> {
-    let last_day = parse_date(&draft.end_date).unwrap_or(start_date);
+    let last_day = if draft.end_date.is_empty() {
+        start_date
+    } else {
+        parse_date(&draft.end_date).ok_or(DraftError::InvalidEndDate)?
+    };
     stored_all_day(start_date, last_day)
 }
 
-/// The stored form of an all-day range. Storage ends all-day events exclusively, so the stored
-/// end is the day after `last`; this is the only place the app makes that conversion on the
-/// way out.
 fn stored_all_day(first: Date, last: Date) -> Result<(String, String), DraftError> {
     if last < first {
         return Err(DraftError::EndDateBeforeStart);
@@ -294,7 +319,6 @@ fn stored_all_day(first: Date, last: Date) -> Result<(String, String), DraftErro
     Ok((first.to_string(), exclusive_end.to_string()))
 }
 
-/// The start and end text the calendar crate stores for an occurrence.
 pub fn stored_range(when: When) -> Result<(String, String), DraftError> {
     match when {
         When::AllDay { first, last } => stored_all_day(first, last),
@@ -302,7 +326,6 @@ pub fn stored_range(when: When) -> Result<(String, String), DraftError> {
     }
 }
 
-/// `series_calendar` is the calendar of the recurring event being changed, `None` for single events.
 pub fn check_series_calendar(
     series_calendar: Option<&str>,
     target_calendar_id: &str,
@@ -449,6 +472,16 @@ mod tests {
             ..timed()
         };
         assert_eq!(error(draft), Some(DraftError::EndDateBeforeStart));
+    }
+
+    #[test]
+    fn invalid_nonempty_all_day_end_is_rejected() {
+        let draft = EventDraft {
+            all_day: true,
+            end_date: "not-a-date".into(),
+            ..timed()
+        };
+        assert_eq!(error(draft), Some(DraftError::InvalidEndDate));
     }
 
     #[test]
@@ -672,5 +705,43 @@ mod tests {
         assert_eq!(keep_end_date("2026-12-17", ""), "2026-12-17");
         assert_eq!(keep_end_date("2026-12-17", "2026-12-15"), "2026-12-17");
         assert_eq!(keep_end_date("2026-12-17", "2026-12-20"), "2026-12-20");
+    }
+
+    #[test]
+    fn time_edits_apply_domain_rules_and_keep_duration_in_rust() {
+        let moved_start = update_time(
+            false,
+            "2026-12-17",
+            "23:30",
+            "2026-12-17",
+            "10:00",
+            90,
+            TimeEdit::StartTime,
+        );
+        assert_eq!(moved_start.end.date, "2026-12-18");
+        assert_eq!(moved_start.end.time, "01:00");
+        assert_eq!(moved_start.duration_minutes, 90);
+
+        let changed_end = update_time(
+            false,
+            "2026-12-17",
+            "22:00",
+            "2026-12-18",
+            "01:30",
+            60,
+            TimeEdit::EndTime,
+        );
+        assert_eq!(changed_end.duration_minutes, 210);
+
+        let all_day = update_time(
+            true,
+            "2026-12-17",
+            "09:00",
+            "2026-12-15",
+            "10:00",
+            60,
+            TimeEdit::AllDay,
+        );
+        assert_eq!(all_day.end.date, "2026-12-17");
     }
 }
