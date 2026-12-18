@@ -24,6 +24,17 @@
             type = lib.types.attrsOf lib.types.attrs;
             default = {};
           };
+          wayland.windowManager.hyprland = {
+            enable = lib.mkEnableOption "Hyprland";
+            configType = lib.mkOption {
+              type = lib.types.enum ["hyprlang" "lua"];
+              default = "hyprlang";
+            };
+            settings = lib.mkOption {
+              type = lib.types.attrs;
+              default = {};
+            };
+          };
         };
       })
       flake.homeManagerModules.default
