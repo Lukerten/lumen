@@ -2,10 +2,10 @@ use calendar::RecurrenceScope;
 
 use super::{Workspace, event_ref, no_selection};
 use crate::{
-    EditorAction,
     actions::{ActionError, CalendarAction, EventEdit, EventValues},
     draft::{self, DraftError, DraftRules, EventDraft, InitialDraft, validate},
     model::Occurrence,
+    types::EditorAction,
 };
 
 impl Workspace {
@@ -108,6 +108,7 @@ impl Workspace {
             scope,
         })
     }
+
     fn current_values(&self, event: &Occurrence) -> Result<EventValues, ActionError> {
         let details = self.details();
         let (start, end) =

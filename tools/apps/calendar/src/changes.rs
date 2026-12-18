@@ -1,8 +1,7 @@
 use crate::{
-    ViewMode,
-    model::EventDetails,
     period::{self, Period},
     state::WorkspaceState,
+    types::ViewMode,
     workspace::Workspace,
 };
 
@@ -11,9 +10,8 @@ pub struct Snapshot {
     state: WorkspaceState,
     calendars_revision: u64,
     events_revision: u64,
-    details: Option<EventDetails>,
-    status: String,
-    error: String,
+    details_revision: u64,
+    status_revision: u64,
 }
 
 impl Snapshot {
@@ -22,9 +20,8 @@ impl Snapshot {
             state: workspace.state().clone(),
             calendars_revision: workspace.calendars_revision(),
             events_revision: workspace.events_revision(),
-            details: workspace.details().cloned(),
-            status: workspace.status().to_owned(),
-            error: workspace.error().to_owned(),
+            details_revision: workspace.details_revision(),
+            status_revision: workspace.status_revision(),
         }
     }
 
@@ -71,9 +68,21 @@ impl Changed {
                 || old.editor != new.editor
                 || old.selected_event != new.selected_event,
             editor_session: old.editor_session != new.editor_session,
-            details: before.details != after.details,
-            status: before.status != after.status || before.error != after.error,
+            details: before.details_revision != after.details_revision,
+            status: before.status_revision != after.status_revision,
         }
+    }
+
+    pub fn any(self) -> bool {
+        self.calendars
+            || self.events
+            || self.period
+            || self.week
+            || self.selection
+            || self.panel
+            || self.editor_session
+            || self.details
+            || self.status
     }
 
     pub fn event_data(self) -> bool {

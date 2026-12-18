@@ -2,11 +2,11 @@ mod calendars;
 mod editor;
 
 use crate::{
-    EditorAction, ViewMode,
     actions::{ActionError, CalendarAction, EventRef},
     backend::CalendarBackend,
     model::{CalendarEntry, EventDetails, EventKey, Occurrence},
     state::WorkspaceState,
+    types::{EditorAction, ViewMode},
 };
 
 pub struct Workspace {
@@ -17,8 +17,10 @@ pub struct Workspace {
     calendars_revision: u64,
     events_revision: u64,
     details: Option<(EventKey, EventDetails)>,
+    details_revision: u64,
     status: String,
     error: String,
+    status_revision: u64,
 }
 
 impl Workspace {
@@ -31,8 +33,10 @@ impl Workspace {
             calendars_revision: 0,
             events_revision: 0,
             details: None,
+            details_revision: 0,
             status: String::new(),
             error: String::new(),
+            status_revision: 0,
         };
         workspace.reload();
         workspace
@@ -58,6 +62,14 @@ impl Workspace {
         self.events_revision
     }
 
+    pub fn details_revision(&self) -> u64 {
+        self.details_revision
+    }
+
+    pub fn status_revision(&self) -> u64 {
+        self.status_revision
+    }
+
     pub fn details(&self) -> Option<&EventDetails> {
         let (key, details) = self.details.as_ref()?;
         (self.state.selected_event.as_ref() == Some(key)).then_some(details)
@@ -80,7 +92,7 @@ impl Workspace {
         let before = self.state.period();
         self.state = transition(self.state.clone());
         if self.state.selected_event.is_none() {
-            self.details = None;
+            self.set_details(None);
         }
         if self.state.period() != before {
             self.reload_events();
@@ -104,12 +116,14 @@ impl Workspace {
         else {
             return self.fail(ActionError("That event is no longer loaded".into()));
         };
-        self.details = None;
         let loaded = self.backend.details(&key.calendar_id, &key.uid);
         self.navigate(|state| state.open_event(key.clone(), date));
         match loaded {
-            Ok(details) => self.details = details.map(|details| (key, details)),
-            Err(error) => self.fail(error),
+            Ok(details) => self.set_details(details.map(|details| (key, details))),
+            Err(error) => {
+                self.set_details(None);
+                self.fail(error);
+            }
         }
     }
 
@@ -127,7 +141,7 @@ impl Workspace {
                 self.navigate(WorkspaceState::close_panel);
                 self.reload();
                 if self.error.is_empty() {
-                    self.status = success.into();
+                    self.set_status(success);
                 }
             }
             Err(error) => self.fail(error),
@@ -135,8 +149,8 @@ impl Workspace {
     }
 
     fn reload(&mut self) {
-        self.error.clear();
-        self.status.clear();
+        self.set_error("");
+        self.set_status("");
         match self.backend.calendars() {
             Ok(loaded) => {
                 log_warnings(&loaded.warnings);
@@ -171,8 +185,31 @@ impl Workspace {
 
     fn fail(&mut self, error: ActionError) {
         eprintln!("calendar: {error}");
-        self.status.clear();
-        self.error = error.0;
+        self.set_status("");
+        self.set_error(error.0);
+    }
+
+    fn set_details(&mut self, details: Option<(EventKey, EventDetails)>) {
+        if self.details != details {
+            self.details = details;
+            self.details_revision = self.details_revision.wrapping_add(1);
+        }
+    }
+
+    fn set_status(&mut self, status: impl Into<String>) {
+        let status = status.into();
+        if self.status != status {
+            self.status = status;
+            self.status_revision = self.status_revision.wrapping_add(1);
+        }
+    }
+
+    fn set_error(&mut self, error: impl Into<String>) {
+        let error = error.into();
+        if self.error != error {
+            self.error = error;
+            self.status_revision = self.status_revision.wrapping_add(1);
+        }
     }
 }
 
@@ -204,5 +241,6 @@ fn log_warnings(warnings: &[String]) {
         eprintln!("calendar: warning: {warning}");
     }
 }
+
 #[cfg(test)]
 mod tests;

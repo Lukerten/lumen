@@ -3,22 +3,29 @@ name = "calendar-app"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = ["gui"]
+gui = ["dep:gpui", "dep:gpui_platform"]
+
 [dependencies]
 async-channel = "2"
 calendar = { path = "../../crates/calendar" }
+gpui = { version = "0.3.0", optional = true, default-features = false, features = ["font-kit", "wayland", "x11"] }
+gpui_platform = { version = "0.3.0", optional = true, features = ["wayland", "x11"] }
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde-saphyr.workspace = true
-slint = "1.19"
 uuid.workspace = true
 
-[build-dependencies]
-slint-build = "1.19"
-
 [dev-dependencies]
-i-slint-backend-testing = "=1.19.1"
+gpui = { version = "0.3.0", default-features = false, features = ["font-kit", "wayland", "x11", "test-support"] }
+
+[lib]
+name = "calendar_app"
+path = "src/lib.rs"
 
 [[bin]]
 name = "calendar"
 path = "src/main.rs"
+required-features = ["gui"]

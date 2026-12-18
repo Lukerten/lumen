@@ -180,7 +180,7 @@ fn edit(paths: &CalendarPaths, request: &EventEdit) -> Result<(), ActionError> {
         .map(drop)
         .map_err(failed("Could not edit and move event"));
     }
-    if !is_empty(&patch) {
+    if !patch.is_empty() {
         edit_event(
             &paths.root,
             &event.calendar_id,
@@ -295,15 +295,6 @@ fn schedule_patch(original: &EventValues, changes: &EventValues, patch: EventPat
     }
 }
 
-fn is_empty(patch: &EventPatch) -> bool {
-    patch.start.is_none()
-        && patch.end.is_none()
-        && patch.summary.is_none()
-        && patch.description.is_none()
-        && patch.location.is_none()
-        && patch.reminders.is_none()
-}
-
 fn non_empty(value: &Option<String>) -> Option<String> {
     value
         .as_deref()
@@ -381,7 +372,7 @@ mod tests {
     #[test]
     fn unchanged_values_produce_an_empty_patch() {
         let patch = schedule_patch(&values(), &values(), text_patch(&values(), &values()));
-        assert!(is_empty(&patch));
+        assert!(patch.is_empty());
     }
 
     #[test]

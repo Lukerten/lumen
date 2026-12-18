@@ -1,248 +1,254 @@
 use std::cell::RefCell;
 
-use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery, init_no_event_loop};
+use gpui::{AppContext, Entity, Focusable, TestAppContext, VisualTestContext, WindowHandle};
 use jiff::civil::date;
-use slint::{
-    ComponentHandle, Model, SharedString,
-    platform::{Key, PointerEventButton, WindowEvent},
-};
 
 use crate::{
-    AppWindow, EditorAction, EventUi, PanelMode, ViewMode, Workspace as WorkspaceGlobal,
     actions::{ActionError, CalendarAction},
     backend::{CalendarBackend, Loaded},
     bench::BenchBackend,
-    bridge::Bridge,
+    draft::DraftField,
     model::{CalendarEntry, EventDetails, Occurrence},
     period::Period,
     state::WorkspaceState,
     theme::Palette,
+    types::{EditorAction, PanelMode, ViewMode},
+    view_model::{CalendarViewModel, Intent},
+    views::{CalendarAppView, theme::UiTheme},
     workspace::Workspace,
 };
 
 const BENCH_EVENT_COUNT: usize = 20;
 const CHIP_LABEL: &str = "Event 16";
 
-fn launch_month_view() -> AppWindow {
-    launch(ViewMode::Month)
+fn launch(
+    cx: &mut TestAppContext,
+    view: ViewMode,
+) -> (WindowHandle<CalendarAppView>, VisualTestContext) {
+    launch_with(cx, view, Box::new(BenchBackend::new(BENCH_EVENT_COUNT)))
 }
 
-fn launch(view: ViewMode) -> AppWindow {
-    launch_with(view, Box::new(BenchBackend::new(BENCH_EVENT_COUNT)))
-}
-
-fn launch_with(view: ViewMode, backend: Box<dyn CalendarBackend>) -> AppWindow {
-    init_no_event_loop();
-    let app = AppWindow::new().unwrap();
-    app.window()
-        .set_size(slint::LogicalSize::new(1100.0, 750.0));
+fn launch_with(
+    cx: &mut TestAppContext,
+    view: ViewMode,
+    backend: Box<dyn CalendarBackend>,
+) -> (WindowHandle<CalendarAppView>, VisualTestContext) {
     let today = date(2026, 12, 17);
     let state = WorkspaceState::new(today, today, view);
     let workspace = Workspace::new(backend, state);
-    Bridge::new(&app, workspace, Palette::default()).connect();
-    app.show().unwrap();
-    app
+    let vm = cx.new(|_| CalendarViewModel::new(workspace, Palette::default()));
+    let theme = UiTheme::default();
+    let window = cx.add_window(move |window, cx| CalendarAppView::new(vm, theme, window, cx));
+    let visual_cx = VisualTestContext::from_window(window.into(), cx);
+    visual_cx.run_until_parked();
+    (window, visual_cx)
 }
 
-fn click(app: &AppWindow, label: &str) {
-    ElementHandle::find_by_accessible_label(app, label)
-        .next()
-        .unwrap_or_else(|| panic!("no element labelled {label:?}"))
-        .mock_single_click(PointerEventButton::Left);
+fn vm_of(
+    window: WindowHandle<CalendarAppView>,
+    cx: &mut VisualTestContext,
+) -> Entity<CalendarViewModel> {
+    window.read_with(cx, |app, _| app.vm.clone()).unwrap()
 }
 
-fn open_chip_details(app: &AppWindow) {
-    click(app, CHIP_LABEL);
-    let global = app.global::<WorkspaceGlobal>();
-    assert_eq!(global.get_panel_mode(), PanelMode::Detail);
-    assert!(global.get_has_selected_event());
+fn dispatch(window: WindowHandle<CalendarAppView>, cx: &mut VisualTestContext, intent: Intent) {
+    let _ = window.update(cx, |app, _window, cx| {
+        app.dispatch(intent, cx);
+    });
+    cx.run_until_parked();
 }
 
-fn assert_editor(app: &AppWindow, action: EditorAction) {
-    let global = app.global::<WorkspaceGlobal>();
-    assert_eq!(global.get_panel_mode(), PanelMode::Edit);
-    assert_eq!(global.get_editor_action(), action);
-}
+#[gpui::test]
+fn opening_month_chip_and_canceling_edit_returns_to_details(cx: &mut TestAppContext) {
+    let (window, mut cx) = launch(cx, ViewMode::Month);
+    let vm = vm_of(window, &mut cx);
 
-#[test]
-fn clicking_edit_on_a_month_chip_opens_the_editor_and_cancel_returns() {
-    let app = launch_month_view();
-    open_chip_details(&app);
-    click(&app, "Edit");
-    assert_editor(&app, EditorAction::Edit);
-    click(&app, "Cancel");
-    assert_ne!(
-        app.global::<WorkspaceGlobal>().get_panel_mode(),
-        PanelMode::Edit
+    let key = cx.read(|app| {
+        vm.read(app)
+            .month()
+            .items
+            .iter()
+            .find(|item| item.event.title == CHIP_LABEL)
+            .expect("Event 16 chip")
+            .event
+            .key()
+    });
+
+    dispatch(window, &mut cx, Intent::OpenEvent(key));
+    assert_eq!(
+        cx.read(|app| vm.read(app).sidebar().panel),
+        PanelMode::Detail
+    );
+
+    dispatch(window, &mut cx, Intent::OpenEditor(EditorAction::Edit));
+    cx.read(|app| {
+        let state = vm.read(app);
+        assert_eq!(state.sidebar().panel, PanelMode::Edit);
+        assert_eq!(state.editor().action, EditorAction::Edit);
+        assert_eq!(state.editor().draft.title, CHIP_LABEL);
+    });
+
+    let _ = window.update(&mut cx, |app, window, cx| {
+        let focus = app.editor_view.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    assert_eq!(
+        cx.read(|app| vm.read(app).sidebar().panel),
+        PanelMode::Detail
     );
 }
 
-#[test]
-fn saving_an_opened_event_unchanged_reaches_the_backend() {
-    let app = launch_month_view();
-    open_chip_details(&app);
-    click(&app, "Edit");
+#[gpui::test]
+fn saving_opened_event_via_ctrl_enter_reaches_backend(cx: &mut TestAppContext) {
+    let (window, mut cx) = launch(cx, ViewMode::Month);
+    let vm = vm_of(window, &mut cx);
+
+    let key = cx.read(|app| {
+        vm.read(app)
+            .month()
+            .items
+            .iter()
+            .find(|item| item.event.title == CHIP_LABEL)
+            .expect("Event 16 chip")
+            .event
+            .key()
+    });
+
+    dispatch(window, &mut cx, Intent::OpenEvent(key));
+    dispatch(window, &mut cx, Intent::OpenEditor(EditorAction::Edit));
+
+    let _ = window.update(&mut cx, |app, window, cx| {
+        let focus = app.editor_view.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("ctrl-enter");
+    cx.run_until_parked();
+
     assert_eq!(
-        app.global::<WorkspaceGlobal>()
-            .get_editor_init()
-            .draft
-            .title,
-        CHIP_LABEL
-    );
-    click(&app, "Save");
-    assert_eq!(
-        app.global::<WorkspaceGlobal>().get_error_text(),
+        cx.read(|app| vm.read(app).header().error.clone()),
         "Bench mode is read-only"
     );
 }
 
-#[test]
-fn clicking_move_opens_the_editor_in_move_mode() {
-    let app = launch_month_view();
-    open_chip_details(&app);
-    click(&app, "Move");
-    assert_editor(&app, EditorAction::Move);
-}
+#[gpui::test]
+fn moving_second_event_while_move_editor_is_open_refreshes_calendar_and_title(
+    cx: &mut TestAppContext,
+) {
+    let (window, mut cx) = launch(cx, ViewMode::Week);
+    let vm = vm_of(window, &mut cx);
 
-fn editor_calendar_name(app: &AppWindow) -> String {
-    slint::platform::update_timers_and_animations();
-    ElementQuery::from_root(app)
-        .match_accessible_role(AccessibleRole::Combobox)
-        .find_first()
-        .expect("editor calendar field")
-        .accessible_value()
-        .unwrap_or_default()
-        .into()
-}
+    let (first, second) = cx.read(|app| {
+        let events = &vm.read(app).week().timed_events;
+        let first = events.first().expect("week has events").event.clone();
+        let second = events
+            .iter()
+            .find(|item| item.event.calendar_id != first.calendar_id)
+            .expect("week has second calendar event")
+            .event
+            .clone();
+        (first, second)
+    });
 
-#[test]
-fn moving_a_second_event_while_the_move_editor_is_open_shows_the_second_event() {
-    let app = launch(ViewMode::Week);
-    let global = app.global::<WorkspaceGlobal>();
-    let events: Vec<EventUi> = global
-        .get_week_events()
-        .iter()
-        .map(|item| item.event)
-        .collect();
-    let first = events.first().expect("week has events").clone();
-    let second = events
-        .iter()
-        .find(|event| event.calendar_id != first.calendar_id)
-        .expect("week has an event in another calendar")
-        .clone();
-    for event in [first, second.clone()] {
-        global.invoke_open_event(event.clone());
-        global.invoke_open_editor(EditorAction::Move);
-        assert_editor(&app, EditorAction::Move);
-        assert_eq!(global.get_selected_event().uid, event.uid);
-        assert_eq!(
-            editor_calendar_name(&app),
-            event.calendar_id.replace("bench-", "Bench ")
-        );
+    for event in [first, second] {
+        dispatch(window, &mut cx, Intent::OpenEvent(event.key()));
+        dispatch(window, &mut cx, Intent::OpenEditor(EditorAction::Move));
+        cx.read(|app| {
+            let state = vm.read(app);
+            assert_eq!(state.sidebar().panel, PanelMode::Edit);
+            assert_eq!(state.editor().action, EditorAction::Move);
+            assert_eq!(
+                state
+                    .sidebar()
+                    .selected_event
+                    .as_ref()
+                    .map(|e| e.uid.as_str()),
+                Some(event.uid.as_str())
+            );
+            assert_eq!(
+                state.editor().calendar_name,
+                event.calendar_id.replace("bench-", "Bench ")
+            );
+        });
     }
 }
 
-#[test]
-fn clicking_new_event_opens_an_empty_editor() {
-    let app = launch_month_view();
-    click(&app, "+  New event");
-    assert_editor(&app, EditorAction::New);
-    click(&app, "Cancel");
-    assert_ne!(
-        app.global::<WorkspaceGlobal>().get_panel_mode(),
-        PanelMode::Edit
-    );
+#[gpui::test]
+fn typing_in_segmented_start_date_and_time_updates_end_date_and_time(cx: &mut TestAppContext) {
+    let (window, mut cx) = launch(cx, ViewMode::Month);
+    let vm = vm_of(window, &mut cx);
+
+    dispatch(window, &mut cx, Intent::OpenEditor(EditorAction::New));
+
+    let _ = window.update(&mut cx, |app, window, cx| {
+        app.editor_view.update(cx, |ed, cx| {
+            ed.start_date
+                .update(cx, |f, cx| f.focus_segment(0, window, cx));
+        });
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("1 9");
+    cx.run_until_parked();
+
+    cx.read(|app| {
+        let ed = vm.read(app).editor();
+        assert_eq!(ed.draft.start_date, "2026-12-19");
+        assert_eq!(ed.draft.end_date, "2026-12-19");
+        assert_eq!(ed.draft.end_time, "10:00");
+    });
+
+    let _ = window.update(&mut cx, |app, window, cx| {
+        app.editor_view.update(cx, |ed, cx| {
+            ed.start_time
+                .update(cx, |f, cx| f.focus_segment(0, window, cx));
+        });
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("2 3 3 0");
+    cx.run_until_parked();
+
+    let (end_date_field, end_time_field) = window
+        .read_with(&cx, |app, cx| {
+            let ed = app.editor_view.read(cx);
+            (ed.end_date.read(cx).value(), ed.end_time.read(cx).value())
+        })
+        .unwrap();
+    assert_eq!(end_date_field, "2026-12-20");
+    assert_eq!(end_time_field, "00:30");
 }
 
-#[test]
-fn new_event_editor_shows_day_and_duration_hints() {
-    let app = launch_month_view();
-    click(&app, "+  New event");
-    assert_editor(&app, EditorAction::New);
-    for hint in ["Today", "1 h"] {
-        assert!(
-            ElementHandle::find_by_accessible_label(&app, hint)
-                .next()
-                .is_some(),
-            "editor hint {hint:?} missing"
-        );
-    }
-}
+#[gpui::test]
+fn saving_new_event_without_title_shows_validation_and_focuses_title(cx: &mut TestAppContext) {
+    let (window, mut cx) = launch(cx, ViewMode::Month);
+    let vm = vm_of(window, &mut cx);
 
-fn field_value(app: &AppWindow, label: &str) -> String {
-    ElementHandle::find_by_accessible_label(app, label)
-        .next()
-        .unwrap_or_else(|| panic!("no field labelled {label:?}"))
-        .accessible_value()
-        .unwrap_or_default()
-        .into()
-}
+    dispatch(window, &mut cx, Intent::OpenEditor(EditorAction::New));
+    dispatch(window, &mut cx, Intent::EditorSave);
 
-fn click_first_segment(app: &AppWindow, label: &str) {
-    const INSIDE_LEFT_EDGE: f32 = 16.0;
-    let field = ElementHandle::find_by_accessible_label(app, label)
-        .next()
-        .expect("segmented field");
-    let (origin, size) = (field.absolute_position(), field.size());
-    let position =
-        slint::LogicalPosition::new(origin.x + INSIDE_LEFT_EDGE, origin.y + size.height / 2.0);
-    let button = PointerEventButton::Left;
-    app.window()
-        .dispatch_event(WindowEvent::PointerPressed { position, button });
-    app.window()
-        .dispatch_event(WindowEvent::PointerReleased { position, button });
-}
+    cx.read(|app| {
+        let state = vm.read(app);
+        assert_eq!(state.sidebar().panel, PanelMode::Edit);
+        assert_eq!(state.editor().validation_error, "Add a title");
+        assert_eq!(state.editor().flagged_field, Some(DraftField::Title));
+    });
 
-fn type_text(app: &AppWindow, text: &str) {
-    for character in text.chars() {
-        let key = SharedString::from(character.to_string());
-        app.window()
-            .dispatch_event(WindowEvent::KeyPressed { text: key.clone() });
-        app.window()
-            .dispatch_event(WindowEvent::KeyReleased { text: key });
-    }
-}
-
-#[test]
-fn timed_events_show_an_end_date_beside_the_end_time() {
-    let app = launch_month_view();
-    click(&app, "+  New event");
-    assert_eq!(field_value(&app, "End date"), "2026-12-17");
-    assert_eq!(field_value(&app, "End time"), "10:00");
-}
-
-#[test]
-fn changing_the_start_date_moves_the_end_date_with_it() {
-    let app = launch_month_view();
-    click(&app, "+  New event");
-    click_first_segment(&app, "Start date");
-    type_text(&app, "19");
-    assert_eq!(field_value(&app, "Start date"), "2026-12-19");
-    assert_eq!(field_value(&app, "End date"), "2026-12-19");
-    assert_eq!(field_value(&app, "End time"), "10:00");
-}
-
-#[test]
-fn a_late_start_time_carries_the_end_into_the_next_day() {
-    let app = launch_month_view();
-    click(&app, "+  New event");
-    click_first_segment(&app, "Start time");
-    type_text(&app, "2330");
-    assert_eq!(field_value(&app, "End date"), "2026-12-18");
-    assert_eq!(field_value(&app, "End time"), "00:30");
-}
-
-#[test]
-fn saving_a_new_event_without_title_shows_the_message_and_stays_in_the_editor() {
-    let app = launch_month_view();
-    click(&app, "+  New event");
-    click(&app, "Create event");
-    assert_editor(&app, EditorAction::New);
+    let title_focused = window
+        .update(&mut cx, |app, window, cx| {
+            app.editor_view
+                .read(cx)
+                .title_input
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        })
+        .unwrap();
     assert!(
-        ElementHandle::find_by_accessible_label(&app, "⚠ Add a title")
-            .next()
-            .is_some(),
-        "footer validation message missing"
+        title_focused,
+        "title field should be focused on validation error"
     );
 }
 
@@ -289,55 +295,37 @@ impl CalendarBackend for ReorderableBackend {
     }
 }
 
-fn calendar_ids(app: &AppWindow) -> Vec<SharedString> {
-    app.global::<WorkspaceGlobal>()
-        .get_calendars()
-        .iter()
-        .map(|calendar| calendar.id)
-        .collect()
-}
+#[gpui::test]
+fn keyboard_reorder_keeps_focus_on_moved_calendar(cx: &mut TestAppContext) {
+    let (window, mut cx) = launch_with(cx, ViewMode::Month, Box::new(ReorderableBackend::new()));
+    let vm = vm_of(window, &mut cx);
 
-fn press_down(app: &AppWindow) {
-    let key = SharedString::from(Key::DownArrow);
-    app.window()
-        .dispatch_event(WindowEvent::KeyPressed { text: key.clone() });
-    app.window()
-        .dispatch_event(WindowEvent::KeyReleased { text: key });
-    slint::platform::update_timers_and_animations();
-}
+    let first_id = cx.read(|app| vm.read(app).sidebar().calendars[0].id.clone());
 
-#[test]
-fn keyboard_reorder_keeps_the_focus_on_the_moved_calendar() {
-    let app = launch_with(ViewMode::Month, Box::new(ReorderableBackend::new()));
-    let calendars = app.global::<WorkspaceGlobal>().get_calendars();
-    let first = calendar_ids(&app)[0].clone();
-    let grip = format!("Reorder {}", first.replace("bench-", "Bench "));
-    ElementHandle::find_by_accessible_label(&app, &grip)
-        .next()
-        .unwrap_or_else(|| panic!("no element labelled {grip:?}"))
-        .invoke_accessible_default_action();
-    press_down(&app);
-    assert_eq!(calendar_ids(&app)[1], first);
-    press_down(&app);
-    assert_eq!(calendar_ids(&app)[2], first);
-    assert!(
-        app.global::<WorkspaceGlobal>().get_calendars() == calendars,
-        "calendars model was replaced"
+    let _ = window.update(&mut cx, |app, window, cx| {
+        app.focus_calendar_grip(&first_id, window, cx);
+    });
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes("down");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.read(|app| vm.read(app).sidebar().calendars[1].id.clone()),
+        first_id
     );
-}
 
-#[test]
-fn editor_date_fields_align_with_the_all_day_checkbox() {
-    let app = launch_month_view();
-    click(&app, "+  New event");
-    let left_edge = |label: &str| {
-        ElementHandle::find_by_accessible_label(&app, label)
-            .next()
-            .unwrap_or_else(|| panic!("no element labelled {label:?}"))
-            .absolute_position()
-            .x
-    };
-    let checkbox = left_edge("All day");
-    assert!((left_edge("Start date") - checkbox).abs() < 0.5);
-    assert!((left_edge("End date") - checkbox).abs() < 0.5);
+    cx.simulate_keystrokes("down");
+    cx.run_until_parked();
+    assert_eq!(
+        cx.read(|app| vm.read(app).sidebar().calendars[2].id.clone()),
+        first_id
+    );
+
+    let still_focused = window
+        .update(&mut cx, |app, window, _| {
+            app.calendar_grip_focus(&first_id)
+                .is_some_and(|h| h.is_focused(window))
+        })
+        .unwrap();
+    assert!(still_focused, "moved calendar grip should retain focus");
 }

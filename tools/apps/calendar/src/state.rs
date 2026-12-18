@@ -1,9 +1,9 @@
 use jiff::civil::Date;
 
 use crate::{
-    EditorAction, PanelMode, ViewMode,
     model::EventKey,
     period::{self, Period},
+    types::{EditorAction, PanelMode, ViewMode},
 };
 
 #[derive(Clone, Debug, PartialEq)]

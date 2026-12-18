@@ -1,12 +1,15 @@
 {pkgs, ...}: let
+  rust = pkgs.rustPackages_1_100;
   runtimeLibraries = [
     pkgs.wayland
     pkgs.libxkbcommon
+    pkgs.libxcb
     pkgs.libGL
+    pkgs.vulkan-loader
     pkgs.fontconfig
   ];
 in
-  pkgs.rustPlatform.buildRustPackage {
+  rust.rustPlatform.buildRustPackage {
     pname = "calendar";
     version = "0.1.0";
     src = ../../tools;

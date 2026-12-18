@@ -4,11 +4,11 @@ use jiff::civil::date;
 
 use super::*;
 use crate::{
-    PanelMode,
     backend::Loaded,
     changes::{Changed, Snapshot},
     draft::EventDraft,
     period::Period,
+    types::PanelMode,
 };
 
 const UNREADABLE_UID: &str = "review";
@@ -163,6 +163,19 @@ fn opening_an_event_loads_its_details() {
             .and_then(|details| details.location.as_deref()),
         Some("Room 1")
     );
+}
+
+#[test]
+fn detail_revision_changes_only_when_the_loaded_details_change() {
+    let (mut workspace, _) = workspace(false);
+    workspace.open_event(standup());
+    let loaded_revision = workspace.details_revision();
+
+    workspace.open_event(standup());
+    assert_eq!(workspace.details_revision(), loaded_revision);
+
+    workspace.navigate(WorkspaceState::close_panel);
+    assert_ne!(workspace.details_revision(), loaded_revision);
 }
 
 #[test]

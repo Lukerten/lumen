@@ -1,7 +1,8 @@
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
 use serde::Deserialize;
-use slint::Color;
+
+use crate::types::Rgb;
 
 #[derive(Deserialize)]
 struct ThemeFile {
@@ -31,13 +32,13 @@ struct ConfigFile {
     font: FontConfig,
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Palette {
-    slots: BTreeMap<String, Color>,
+    slots: BTreeMap<String, Rgb>,
 }
 
 impl Palette {
-    pub fn slot(&self, slot: &str) -> Color {
+    pub fn slot(&self, slot: &str) -> Rgb {
         if slot.starts_with('#') {
             return parse_hex(slot).unwrap_or_default();
         }
@@ -45,18 +46,37 @@ impl Palette {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedTheme {
     pub palette: Palette,
-    pub background: Color,
-    pub background_alt: Color,
-    pub background_accent: Color,
-    pub color: Color,
-    pub color_alt: Color,
-    pub color_accent: Color,
-    pub error: Color,
+    pub background: Rgb,
+    pub background_alt: Rgb,
+    pub background_accent: Rgb,
+    pub color: Rgb,
+    pub color_alt: Rgb,
+    pub color_accent: Rgb,
+    pub error: Rgb,
     pub rounding: f32,
     pub font_family: String,
     pub font_size: f32,
+}
+
+impl Default for ResolvedTheme {
+    fn default() -> Self {
+        Self {
+            palette: Palette::default(),
+            background: Rgb::from_hex(0x111012),
+            background_alt: Rgb::from_hex(0x2e2d2e),
+            background_accent: Rgb::from_hex(0x1f1e20),
+            color: Rgb::from_hex(0xc8c8cf),
+            color_alt: Rgb::from_hex(0x95969f),
+            color_accent: Rgb::from_hex(0xc26e9c),
+            error: Rgb::from_hex(0xc25b5b),
+            rounding: 10.0,
+            font_family: "monospace".into(),
+            font_size: 16.0,
+        }
+    }
 }
 
 pub fn load() -> Result<ResolvedTheme, String> {
@@ -106,15 +126,11 @@ fn read_yaml<T: for<'de> Deserialize<'de>>(path: PathBuf, env: &str) -> Result<O
         .map_err(|err| format!("{}: {err}", path.display()))
 }
 
-fn parse_hex(value: &str) -> Option<Color> {
+fn parse_hex(value: &str) -> Option<Rgb> {
     let hex = value.trim().trim_start_matches('#');
     if hex.len() != 6 {
         return None;
     }
     let channel = |range| u8::from_str_radix(&hex[range], 16).ok();
-    Some(Color::from_rgb_u8(
-        channel(0..2)?,
-        channel(2..4)?,
-        channel(4..6)?,
-    ))
+    Some(Rgb::new(channel(0..2)?, channel(2..4)?, channel(4..6)?))
 }
