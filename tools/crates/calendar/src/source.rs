@@ -3,44 +3,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ical::{component::IcalComponent, value::IcalValue};
+use ical::{
+    component::IcalComponent, param::IcalParam, recur::IcalRecurDateTime, tz::IcalTz,
+    value::IcalValue,
+};
 
-pub(crate) fn collect_ics_files(
-    directory: &Path,
-    files: &mut Vec<PathBuf>,
-    warnings: &mut Vec<String>,
-) -> Result<(), std::io::Error> {
-    for entry in fs::read_dir(directory)? {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(error) => {
-                warnings.push(format!("{}: {error}", directory.display()));
-                continue;
-            }
-        };
-        let path = entry.path();
-        let file_type = match entry.file_type() {
-            Ok(file_type) => file_type,
-            Err(error) => {
-                warnings.push(format!("{}: {error}", path.display()));
-                continue;
-            }
-        };
-
-        if file_type.is_dir() {
-            if let Err(error) = collect_ics_files(&path, files, warnings) {
-                warnings.push(format!("{}: {error}", path.display()));
-            }
-        } else if file_type.is_file()
-            && path
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("ics"))
-        {
-            files.push(path);
-        }
-    }
-    Ok(())
-}
+use crate::model::ReminderMode;
 
 pub fn collect_direct_ics_files(directory: &Path) -> Result<Vec<PathBuf>, std::io::Error> {
     let mut files = Vec::new();
@@ -70,6 +38,31 @@ pub(crate) fn property_text<'a>(component: &'a IcalComponent<'_>, name: &str) ->
         })
 }
 
+/// The TZID parameter of DTSTART, if the event is written in a named zone.
+pub(crate) fn timezone_id(component: &IcalComponent<'_>) -> Option<String> {
+    let start = component
+        .props
+        .iter()
+        .find(|property| &*property.name == "DTSTART")?;
+    start.params.iter().find_map(|parameter| match parameter {
+        IcalParam::TzId(timezone) => Some(timezone.to_string()),
+        _ => None,
+    })
+}
+
+/// The wall-clock time of an instant in `zone`, or in UTC when there is no zone.
+pub(crate) fn local_datetime(seconds: i64, zone: Option<&IcalTz>) -> IcalRecurDateTime {
+    zone.map_or_else(
+        || IcalRecurDateTime::from_seconds(seconds),
+        |zone| zone.local(seconds),
+    )
+}
+
+pub(crate) fn is_cancelled(component: &IcalComponent<'_>) -> bool {
+    property_text(component, "STATUS")
+        .is_some_and(|status| status.eq_ignore_ascii_case("CANCELLED"))
+}
+
 pub(crate) fn reminder_settings(component: &IcalComponent<'_>) -> crate::ReminderSettings {
     let alarms = component
         .components
@@ -79,9 +72,9 @@ pub(crate) fn reminder_settings(component: &IcalComponent<'_>) -> crate::Reminde
     if alarms.is_empty() {
         return crate::ReminderSettings {
             mode: if property_true(component, "X-LUMEN-NO-REMINDER") {
-                "disabled"
+                ReminderMode::Disabled
             } else {
-                "fallback"
+                ReminderMode::Fallback
             },
             offsets_seconds: Vec::new(),
         };
@@ -115,9 +108,9 @@ pub(crate) fn reminder_settings(component: &IcalComponent<'_>) -> crate::Reminde
     offsets.sort_unstable();
     crate::ReminderSettings {
         mode: if supported {
-            "configured"
+            ReminderMode::Configured
         } else {
-            "unsupported"
+            ReminderMode::Unsupported
         },
         offsets_seconds: offsets,
     }

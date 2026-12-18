@@ -4,28 +4,22 @@ use std::{
 };
 
 use ical::tree::cst::{IcalCst, IcalItem};
-use jiff::{Timestamp, tz::TimeZone};
 use serde::Serialize;
-use thiserror::Error;
 
-#[path = "mutation/add.rs"]
 mod add;
-#[path = "mutation/cst.rs"]
 mod cst;
-#[path = "mutation/format.rs"]
 mod format;
-#[path = "mutation/recurrence.rs"]
 mod recurrence;
-#[path = "mutation/time.rs"]
 mod time;
 
 pub use self::add::add_event;
 
-use self::{cst::*, format::*, recurrence::*, time::*};
+use self::{cst::*, recurrence::*, time::*};
 
 use crate::{
-    calendars::calendar_path,
-    source::{collect_direct_ics_files, collect_ics_files, property_text},
+    CalendarError,
+    calendars::{calendar_path, discover_calendars},
+    source::{collect_direct_ics_files, property_text},
     write::{AdvisoryFileLock, write_atomic},
 };
 
@@ -53,17 +47,72 @@ pub struct EventPatch {
     pub reminders: Option<ReminderPatch>,
 }
 
+impl EventPatch {
+    pub fn is_empty(&self) -> bool {
+        self.start.is_none()
+            && self.end.is_none()
+            && self.summary.is_none()
+            && self.description.is_none()
+            && self.location.is_none()
+            && self.reminders.is_none()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum ReminderPatch {
     Set(Vec<u32>),
     None,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Frequency {
+    Daily,
+    Weekly,
+    Monthly,
+    Yearly,
+}
+
+impl Frequency {
+    fn as_ical(self) -> &'static str {
+        match self {
+            Self::Daily => "DAILY",
+            Self::Weekly => "WEEKLY",
+            Self::Monthly => "MONTHLY",
+            Self::Yearly => "YEARLY",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Weekday {
+    Monday,
+    Tuesday,
+    Wednesday,
+    Thursday,
+    Friday,
+    Saturday,
+    Sunday,
+}
+
+impl Weekday {
+    fn as_ical(self) -> &'static str {
+        match self {
+            Self::Monday => "MO",
+            Self::Tuesday => "TU",
+            Self::Wednesday => "WE",
+            Self::Thursday => "TH",
+            Self::Friday => "FR",
+            Self::Saturday => "SA",
+            Self::Sunday => "SU",
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct RecurrenceRule {
-    pub frequency: String,
+    pub frequency: Frequency,
     pub interval: Option<u32>,
-    pub weekdays: Vec<String>,
+    pub weekdays: Vec<Weekday>,
     pub until: Option<String>,
     pub count: Option<u32>,
 }
@@ -107,22 +156,6 @@ pub struct MutationResult {
     pub warnings: Vec<String>,
 }
 
-#[derive(Debug, Error)]
-pub enum MutationError {
-    #[error(transparent)]
-    Io(#[from] io::Error),
-    #[error("{0}")]
-    Invalid(String),
-    #[error("event UID {0:?} was not found")]
-    NotFound(String),
-    #[error("event UID {0:?} is ambiguous or already exists")]
-    DuplicateUid(String),
-    #[error("calendar changed during mutation: {}", .0.display())]
-    ConcurrentEdit(PathBuf),
-    #[error("{0}")]
-    Unsupported(String),
-}
-
 pub fn edit_event(
     root: &Path,
     calendar_id: &str,
@@ -130,7 +163,7 @@ pub fn edit_event(
     recurrence_id: Option<&str>,
     scope: Option<RecurrenceScope>,
     patch: &EventPatch,
-) -> Result<MutationResult, MutationError> {
+) -> Result<MutationResult, CalendarError> {
     let _lock = RootLock::acquire(root)?;
     let directory = calendar_path(root, calendar_id)?;
     let (path, original) = locate_event_file(&directory, uid)?;
@@ -149,7 +182,7 @@ pub fn edit_event(
             let exception_index = find_exception(&calendar, uid, recurrence_id);
             if let Some(index) = exception_index {
                 if !upcoming && has_range(component_at(&calendar, index)?) {
-                    return Err(MutationError::Invalid(
+                    return Err(CalendarError::Invalid(
                         "cannot narrow an existing THISANDFUTURE exception to one instance".into(),
                     ));
                 }
@@ -192,7 +225,7 @@ pub fn event_is_recurring(
     root: &Path,
     calendar_id: &str,
     uid: &str,
-) -> Result<bool, MutationError> {
+) -> Result<bool, CalendarError> {
     let directory = calendar_path(root, calendar_id)?;
     let (path, original) = locate_event_file(&directory, uid)?;
     let calendar = parse_calendar(&original, &path)?;
@@ -206,7 +239,7 @@ pub fn delete_event(
     uid: &str,
     recurrence_id: Option<&str>,
     scope: Option<RecurrenceScope>,
-) -> Result<MutationResult, MutationError> {
+) -> Result<MutationResult, CalendarError> {
     let _lock = RootLock::acquire(root)?;
     let directory = calendar_path(root, calendar_id)?;
     let (path, original) = locate_event_file(&directory, uid)?;
@@ -228,7 +261,7 @@ pub fn delete_event(
             let mut master_index = master_index;
             if let Some(index) = find_exception(&calendar, uid, recurrence_id) {
                 if has_range(component_at(&calendar, index)?) {
-                    return Err(MutationError::Invalid(
+                    return Err(CalendarError::Invalid(
                         "cannot delete one instance that anchors a THISANDFUTURE exception".into(),
                     ));
                 }
@@ -276,7 +309,7 @@ pub fn move_event(
     scope: Option<RecurrenceScope>,
     new_start: &str,
     new_end: Option<&str>,
-) -> Result<MutationResult, MutationError> {
+) -> Result<MutationResult, CalendarError> {
     let _lock = RootLock::acquire(root)?;
     let directory = calendar_path(root, calendar_id)?;
     let (path, original) = locate_event_file(&directory, uid)?;
@@ -291,7 +324,7 @@ pub fn move_event(
             let upcoming = matches!(selected_scope, SelectedScope::Upcoming(_));
             if let Some(index) = find_exception(&calendar, uid, recurrence_id) {
                 if !upcoming && has_range(component_at(&calendar, index)?) {
-                    return Err(MutationError::Invalid(
+                    return Err(CalendarError::Invalid(
                         "cannot move one instance that anchors a THISANDFUTURE exception".into(),
                     ));
                 }
@@ -319,7 +352,7 @@ pub fn move_event(
     }
     if let Some(target_id) = target_calendar_id.filter(|target| *target != calendar_id) {
         if selected_scope != SelectedScope::All {
-            return Err(MutationError::Unsupported(
+            return Err(CalendarError::Unsupported(
                 "moving a single recurrence instance to another calendar is not supported".into(),
             ));
         }
@@ -345,7 +378,7 @@ fn move_series_to_calendar(
     source_path: PathBuf,
     source_original: Vec<u8>,
     mut source: IcalCst<'static>,
-) -> Result<MutationResult, MutationError> {
+) -> Result<MutationResult, CalendarError> {
     let target_directory = calendar_path(root, target_calendar_id)?;
     let target_files = collect_direct_ics_files(&target_directory)?;
     let target_path = target_files
@@ -373,7 +406,7 @@ fn move_series_to_calendar(
             let mut calendar = IcalCst::v2();
             calendar
                 .push_raw("PRODID:-//Lumen//Lumen Calendar//EN")
-                .map_err(|error| MutationError::Invalid(error.to_string()))?;
+                .map_err(|error| CalendarError::Invalid(error.to_string()))?;
             calendar
         }
     };
@@ -397,7 +430,7 @@ fn move_series_to_calendar(
         }
     }
     if event_components.is_empty() {
-        return Err(MutationError::NotFound(uid.to_owned()));
+        return Err(CalendarError::EventNotFound(uid.to_owned()));
     }
 
     for zone in source_zones {
@@ -415,7 +448,7 @@ fn move_series_to_calendar(
             });
         if let Some(existing) = existing {
             if existing.to_bytes() != zone.to_bytes() {
-                return Err(MutationError::Invalid(format!(
+                return Err(CalendarError::Invalid(format!(
                     "destination calendar has a conflicting VTIMEZONE definition for {:?}",
                     zone_id.unwrap_or_default()
                 )));
@@ -429,7 +462,7 @@ fn move_series_to_calendar(
         .iter()
         .find(|component| !has_property(component, "RECURRENCE-ID"))
         .map(mutation_event)
-        .ok_or_else(|| MutationError::Invalid("series master is missing during move".into()))?;
+        .ok_or_else(|| CalendarError::Invalid("series master is missing during move".into()))?;
     for component in event_components {
         target.push_component(component);
     }
@@ -454,7 +487,7 @@ fn move_series_to_calendar(
                     None => fs::remove_file(&target_path),
                 };
                 if let Err(rollback_error) = rollback {
-                    return Err(MutationError::Invalid(format!(
+                    return Err(CalendarError::Invalid(format!(
                         "source calendar is unchanged, but destination rollback failed at {}: {rollback_error}; original move error: {error}",
                         target_path.display()
                     )));
@@ -462,7 +495,7 @@ fn move_series_to_calendar(
                 return Err(error);
             }
             _ => {
-                return Err(MutationError::Invalid(format!(
+                return Err(CalendarError::Invalid(format!(
                     "source calendar may have changed during cross-calendar move; destination preserved at {} ({error})",
                     target_path.display()
                 )));
@@ -478,7 +511,7 @@ fn move_series_to_calendar(
     })
 }
 
-fn calendar_contains_uid(directory: &Path, uid: &str) -> Result<bool, MutationError> {
+fn calendar_contains_uid(directory: &Path, uid: &str) -> Result<bool, CalendarError> {
     for path in collect_direct_ics_files(directory)? {
         let bytes = fs::read(&path)?;
         let calendar = parse_calendar(&bytes, &path)?;
@@ -498,7 +531,7 @@ fn ensure_timezone(
     calendar: &mut IcalCst<'_>,
     timezone_id: &str,
     anchor: i64,
-) -> Result<(), MutationError> {
+) -> Result<(), CalendarError> {
     let already_present = calendar.decode().components.iter().any(|component| {
         &*component.name == "VTIMEZONE" && property_text(component, "TZID") == Some(timezone_id)
     });
@@ -507,7 +540,7 @@ fn ensure_timezone(
     }
 
     let zone = ical::tzdb::vtimezone(timezone_id, anchor).ok_or_else(|| {
-        MutationError::Invalid(format!(
+        CalendarError::Invalid(format!(
             "could not generate VTIMEZONE for system zone {timezone_id:?}"
         ))
     })?;
@@ -515,26 +548,26 @@ fn ensure_timezone(
     Ok(())
 }
 
-fn parse_document<'a>(bytes: &'a [u8], label: &str) -> Result<IcalCst<'a>, MutationError> {
+fn parse_document<'a>(bytes: &'a [u8], label: &str) -> Result<IcalCst<'a>, CalendarError> {
     let mut parsed = IcalCst::parse_many(bytes).collect::<Vec<_>>();
     if parsed.len() != 1 {
-        return Err(MutationError::Invalid(format!(
+        return Err(CalendarError::Invalid(format!(
             "{label} must contain exactly one iCalendar component"
         )));
     }
     parsed
         .remove(0)
-        .map_err(|error| MutationError::Invalid(format!("invalid {label}: {error}")))
+        .map_err(|error| CalendarError::Invalid(format!("invalid {label}: {error}")))
 }
 
-fn parse_calendar<'a>(bytes: &'a [u8], path: &Path) -> Result<IcalCst<'a>, MutationError> {
+fn parse_calendar<'a>(bytes: &'a [u8], path: &Path) -> Result<IcalCst<'a>, CalendarError> {
     let calendar = parse_document(bytes, &format!("calendar {}", path.display()))?;
     if calendar
         .begin
         .as_ref()
         .is_none_or(|line| !line.raw_value_str().eq_ignore_ascii_case("VCALENDAR"))
     {
-        return Err(MutationError::Invalid(format!(
+        return Err(CalendarError::Invalid(format!(
             "not a VCALENDAR document: {}",
             path.display()
         )));
@@ -543,9 +576,9 @@ fn parse_calendar<'a>(bytes: &'a [u8], path: &Path) -> Result<IcalCst<'a>, Mutat
     Ok(calendar)
 }
 
-fn validate_calendar(calendar: &IcalCst<'_>, path: &Path) -> Result<(), MutationError> {
+fn validate_calendar(calendar: &IcalCst<'_>, path: &Path) -> Result<(), CalendarError> {
     if let Err(errors) = calendar.decode().validate() {
-        return Err(MutationError::Invalid(format!(
+        return Err(CalendarError::Invalid(format!(
             "calendar {} is not valid iCalendar: {}",
             path.display(),
             errors
@@ -558,29 +591,29 @@ fn validate_calendar(calendar: &IcalCst<'_>, path: &Path) -> Result<(), Mutation
     Ok(())
 }
 
-fn ensure_uid_unused(root: &Path, uid: &str) -> Result<(), MutationError> {
-    let mut files = Vec::new();
-    let mut warnings = Vec::new();
-    collect_ics_files(root, &mut files, &mut warnings)?;
+fn ensure_uid_unused(root: &Path, uid: &str) -> Result<(), CalendarError> {
+    let (calendars, warnings) = discover_calendars(root)?;
     if !warnings.is_empty() {
-        return Err(MutationError::Invalid(format!(
+        return Err(CalendarError::Invalid(format!(
             "cannot verify UID uniqueness because calendar scanning had warnings: {}",
             warnings.join("; ")
         )));
     }
-    for path in files {
-        let bytes = fs::read(&path)?;
-        let calendar = parse_calendar(&bytes, &path)?;
-        if calendar.decode().components.iter().any(|component| {
-            &*component.name == "VEVENT" && property_text(component, "UID") == Some(uid)
-        }) {
-            return Err(MutationError::DuplicateUid(uid.to_owned()));
+    for calendar in calendars {
+        for path in collect_direct_ics_files(&calendar.path)? {
+            let bytes = fs::read(&path)?;
+            let parsed = parse_calendar(&bytes, &path)?;
+            if parsed.decode().components.iter().any(|component| {
+                &*component.name == "VEVENT" && property_text(component, "UID") == Some(uid)
+            }) {
+                return Err(CalendarError::DuplicateUid(uid.to_owned()));
+            }
         }
     }
     Ok(())
 }
 
-fn locate_event_file(directory: &Path, uid: &str) -> Result<(PathBuf, Vec<u8>), MutationError> {
+fn locate_event_file(directory: &Path, uid: &str) -> Result<(PathBuf, Vec<u8>), CalendarError> {
     let files = collect_direct_ics_files(directory)?;
     let mut found = None;
     for path in files {
@@ -590,29 +623,29 @@ fn locate_event_file(directory: &Path, uid: &str) -> Result<(PathBuf, Vec<u8>), 
             &*component.name == "VEVENT" && property_text(component, "UID") == Some(uid)
         }) {
             if found.is_some() {
-                return Err(MutationError::DuplicateUid(uid.to_owned()));
+                return Err(CalendarError::DuplicateUid(uid.to_owned()));
             }
             found = Some((path, bytes));
         }
     }
-    found.ok_or_else(|| MutationError::NotFound(uid.to_owned()))
+    found.ok_or_else(|| CalendarError::EventNotFound(uid.to_owned()))
 }
 
-fn save(path: &Path, original: Option<&[u8]>, updated: &[u8]) -> Result<(), MutationError> {
+fn save(path: &Path, original: Option<&[u8]>, updated: &[u8]) -> Result<(), CalendarError> {
     let current = fs::read(path);
     match (original, current) {
         (Some(expected), Ok(actual)) if expected == actual => {}
         (None, Err(error)) if error.kind() == io::ErrorKind::NotFound => {}
-        (Some(_), Ok(_)) | (None, Ok(_)) => return Err(MutationError::ConcurrentEdit(path.into())),
+        (Some(_), Ok(_)) | (None, Ok(_)) => return Err(CalendarError::ConcurrentEdit(path.into())),
         (_, Err(error)) => return Err(error.into()),
     }
     write_atomic(path, updated)?;
     Ok(())
 }
 
-fn validate_uid(uid: &str) -> Result<(), MutationError> {
+fn validate_uid(uid: &str) -> Result<(), CalendarError> {
     if uid.trim().is_empty() || uid.chars().any(char::is_control) {
-        return Err(MutationError::Invalid(
+        return Err(CalendarError::Invalid(
             "UID must be non-empty and contain no control characters".into(),
         ));
     }
@@ -624,13 +657,13 @@ struct RootLock {
 }
 
 impl RootLock {
-    fn acquire(root: &Path) -> Result<Self, MutationError> {
+    fn acquire(root: &Path) -> Result<Self, CalendarError> {
         let path = root.join(".lumen-calendar-write.lock");
         let guard = AdvisoryFileLock::acquire(&path).map_err(|error| {
             if error.kind() == io::ErrorKind::WouldBlock {
-                MutationError::ConcurrentEdit(path.clone())
+                CalendarError::ConcurrentEdit(path.clone())
             } else {
-                MutationError::Io(error)
+                CalendarError::Io(error)
             }
         })?;
         Ok(Self { _guard: guard })

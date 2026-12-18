@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
 };
@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    Calendar,
-    calendars::calendar_path,
+    Calendar, CalendarDiscovery, CalendarError,
+    calendars::{calendar_path, discover_calendars, fallback_color_slot},
     write::{AdvisoryFileLock, write_atomic},
 };
 
@@ -22,6 +22,16 @@ pub struct CalendarPreferencePatch {
     pub visible: Option<bool>,
     pub color: Option<String>,
     pub reset_color: bool,
+}
+
+impl CalendarPreferencePatch {
+    pub fn is_empty(&self) -> bool {
+        self.name.is_none()
+            && !self.reset_name
+            && self.visible.is_none()
+            && self.color.is_none()
+            && !self.reset_color
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -65,58 +75,72 @@ impl CalendarPreference {
 }
 
 /// Discovers calendars and applies configured names, visibility, colors and order.
-pub fn load_calendars(root: &Path, config: &Path) -> Result<crate::CalendarDiscovery, io::Error> {
-    let mut discovery = crate::discover_calendars(root)?;
-    let warnings = apply_preferences(&mut discovery.calendars, config)?;
-    discovery.warnings.extend(warnings);
-    Ok(discovery)
-}
+pub fn load_calendars(root: &Path, config: &Path) -> Result<CalendarDiscovery, io::Error> {
+    let (mut discovered, mut warnings) = discover_calendars(root)?;
+    let (config, config_warnings) = read_for_display(config)?;
+    warnings.extend(config_warnings);
 
-pub fn apply_preferences(
-    calendars: &mut [Calendar],
-    path: &Path,
-) -> Result<Vec<String>, io::Error> {
-    let (config, mut warnings) = read_for_display(path)?;
-    for calendar in calendars.iter_mut() {
-        let Some(preference) = config.calendars.get(&calendar.id) else {
-            continue;
-        };
-
-        if let Some(name) = &preference.name {
-            if name.trim().is_empty() {
-                warnings.push(format!(
-                    "{}: configured calendar name is empty; using discovered name",
-                    calendar.id
-                ));
-            } else {
-                calendar.display_name = name.trim().to_owned();
-            }
-        }
-        calendar.visible = preference.visible.unwrap_or(true);
-        if let Some(color) = &preference.color {
-            match normalize_color_slot(color) {
-                Some(color) => calendar.color = Some(color),
-                None => warnings.push(format!(
-                    "{}: invalid Base16 color slot {color:?}; using theme accent",
-                    calendar.id
-                )),
-            }
-        }
-    }
-    if let Some(order) = config.order {
+    if let Some(order) = &config.order {
         let positions = order
             .iter()
             .enumerate()
             .map(|(index, id)| (id.as_str(), index))
             .collect::<BTreeMap<_, _>>();
-        calendars.sort_by_key(|calendar| {
+        discovered.sort_by_key(|calendar| {
             positions
                 .get(calendar.id.as_str())
                 .copied()
                 .unwrap_or(usize::MAX)
         });
     }
-    Ok(warnings)
+
+    let calendars = discovered
+        .into_iter()
+        .enumerate()
+        .map(|(index, raw)| {
+            let mut display_name = raw.display_name;
+            let mut visible = true;
+            let mut color = None;
+            if let Some(preference) = config.calendars.get(&raw.id) {
+                if let Some(name) = &preference.name {
+                    if name.trim().is_empty() {
+                        warnings.push(format!(
+                            "{}: configured calendar name is empty; using discovered name",
+                            raw.id
+                        ));
+                    } else {
+                        display_name = name.trim().to_owned();
+                    }
+                }
+                visible = preference.visible.unwrap_or(true);
+                if let Some(slot) = &preference.color {
+                    match normalize_color_slot(slot) {
+                        Some(normalized) => color = Some(normalized),
+                        None => warnings.push(format!(
+                            "{}: invalid Base16 color slot {slot:?}; using theme accent",
+                            raw.id
+                        )),
+                    }
+                }
+            }
+            let color_slot = color
+                .clone()
+                .unwrap_or_else(|| fallback_color_slot(index).to_owned());
+            Calendar {
+                id: raw.id,
+                display_name,
+                visible,
+                color,
+                color_slot,
+                path: raw.path,
+            }
+        })
+        .collect();
+
+    Ok(CalendarDiscovery {
+        calendars,
+        warnings,
+    })
 }
 
 pub fn update_preferences(
@@ -124,26 +148,23 @@ pub fn update_preferences(
     path: &Path,
     calendar_id: &str,
     patch: CalendarPreferencePatch,
-) -> Result<(), io::Error> {
+) -> Result<(), CalendarError> {
     calendar_path(root, calendar_id)?;
     if patch.reset_name && patch.name.is_some() {
-        return Err(invalid_input("--name conflicts with --reset-name"));
+        return Err(CalendarError::ConflictingNameOptions);
     }
     if patch.reset_color && patch.color.is_some() {
-        return Err(invalid_input("--color conflicts with --reset-color"));
+        return Err(CalendarError::ConflictingColorOptions);
     }
     if let Some(name) = &patch.name
         && name.trim().is_empty()
     {
-        return Err(invalid_input("calendar name must not be empty"));
+        return Err(CalendarError::EmptyCalendarName);
     }
     let color = patch
         .color
         .as_deref()
-        .map(|value| {
-            normalize_color_slot(value)
-                .ok_or_else(|| invalid_input("color must be a Base16 slot from base00 to base0F"))
-        })
+        .map(|value| normalize_color_slot(value).ok_or(CalendarError::InvalidColorSlot))
         .transpose()?;
 
     if let Some(parent) = path.parent() {
@@ -152,15 +173,9 @@ pub fn update_preferences(
     let lock_path = lock_path(path);
     let _lock = AdvisoryFileLock::acquire(&lock_path).map_err(|error| {
         if error.kind() == io::ErrorKind::WouldBlock {
-            io::Error::new(
-                io::ErrorKind::WouldBlock,
-                format!(
-                    "another calendar config update is in progress ({})",
-                    lock_path.display()
-                ),
-            )
+            CalendarError::ConcurrentEdit(lock_path.clone())
         } else {
-            error
+            CalendarError::Io(error)
         }
     })?;
     let mut config = read_for_update(path)?;
@@ -182,35 +197,38 @@ pub fn update_preferences(
         config.calendars.remove(calendar_id);
     }
 
-    let serialized = serde_saphyr::to_string(&config)
-        .map_err(|error| invalid_data(format!("could not serialize calendar config: {error}")))?;
-    write_atomic(path, serialized.as_bytes())
+    let serialized = serde_saphyr::to_string(&config).map_err(|error| {
+        CalendarError::Invalid(format!("could not serialize calendar config: {error}"))
+    })?;
+    write_atomic(path, serialized.as_bytes())?;
+    Ok(())
 }
 
 pub fn reorder_calendars(
     root: &Path,
     path: &Path,
     calendar_ids: &[String],
-) -> Result<(), io::Error> {
-    let discovery = crate::discover_calendars(root)?;
-    let discovered = discovery
-        .calendars
+) -> Result<(), CalendarError> {
+    let (calendars, _) = discover_calendars(root)?;
+    let discovered = calendars
         .iter()
         .map(|calendar| calendar.id.as_str())
-        .collect::<std::collections::BTreeSet<_>>();
+        .collect::<BTreeSet<_>>();
     let requested = calendar_ids
         .iter()
         .map(String::as_str)
-        .collect::<std::collections::BTreeSet<_>>();
+        .collect::<BTreeSet<_>>();
     if let Some(unknown) = requested.difference(&discovered).next() {
-        return Err(invalid_input(&format!("unknown calendar ID {unknown:?}")));
+        return Err(CalendarError::CalendarNotFound((*unknown).to_owned()));
     }
     if requested.len() != calendar_ids.len() {
-        return Err(invalid_input("calendar order contains duplicate IDs"));
+        return Err(CalendarError::Invalid(
+            "calendar order contains duplicate IDs".into(),
+        ));
     }
     if requested != discovered {
-        return Err(invalid_input(
-            "calendar order must include every discovered calendar ID exactly once",
+        return Err(CalendarError::Invalid(
+            "calendar order must include every discovered calendar ID exactly once".into(),
         ));
     }
     if let Some(parent) = path.parent() {
@@ -220,9 +238,11 @@ pub fn reorder_calendars(
     let _lock = AdvisoryFileLock::acquire(&lock_path)?;
     let mut config = read_for_update(path)?;
     config.order = Some(calendar_ids.to_vec());
-    let serialized = serde_saphyr::to_string(&config)
-        .map_err(|error| invalid_data(format!("could not serialize calendar config: {error}")))?;
-    write_atomic(path, serialized.as_bytes())
+    let serialized = serde_saphyr::to_string(&config).map_err(|error| {
+        CalendarError::Invalid(format!("could not serialize calendar config: {error}"))
+    })?;
+    write_atomic(path, serialized.as_bytes())?;
+    Ok(())
 }
 
 fn read_for_display(path: &Path) -> Result<(CalendarConfig, Vec<String>), io::Error> {
@@ -258,21 +278,21 @@ fn read_for_display(path: &Path) -> Result<(CalendarConfig, Vec<String>), io::Er
     Ok((config, Vec::new()))
 }
 
-fn read_for_update(path: &Path) -> Result<CalendarConfig, io::Error> {
+fn read_for_update(path: &Path) -> Result<CalendarConfig, CalendarError> {
     let contents = match fs::read_to_string(path) {
         Ok(contents) => contents,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(CalendarConfig::default());
         }
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
     };
     let config: CalendarConfig = serde_saphyr::from_str(&contents).map_err(|error| {
-        invalid_data(format!(
+        CalendarError::Invalid(format!(
             "invalid calendar config; refusing to overwrite: {error}"
         ))
     })?;
     if config.version != CONFIG_VERSION {
-        return Err(invalid_data(format!(
+        return Err(CalendarError::Invalid(format!(
             "unsupported calendar config version {}; refusing to overwrite",
             config.version
         )));
@@ -289,14 +309,6 @@ fn normalize_color_slot(value: &str) -> Option<String> {
     Some(format!("base0{slot:X}"))
 }
 
-fn invalid_input(message: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, message.to_owned())
-}
-
-fn invalid_data(message: String) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
-}
-
 fn lock_path(path: &Path) -> PathBuf {
     let mut lock_path = path.as_os_str().to_os_string();
     lock_path.push(".lock");
@@ -310,10 +322,8 @@ mod tests {
         time::{SystemTime, UNIX_EPOCH},
     };
 
-    use super::{
-        CalendarPreferencePatch, apply_preferences, reorder_calendars, update_preferences,
-    };
-    use crate::Calendar;
+    use super::{CalendarPreferencePatch, load_calendars, reorder_calendars, update_preferences};
+    use crate::CalendarError;
 
     struct Fixture(std::path::PathBuf);
 
@@ -342,17 +352,7 @@ mod tests {
         }
 
         fn config(&self) -> std::path::PathBuf {
-            self.0.join("settings/calendar.yaml")
-        }
-
-        fn calendar(&self) -> Calendar {
-            Calendar {
-                id: "work".into(),
-                display_name: "Folder name".into(),
-                visible: true,
-                color: None,
-                path: self.0.join("work"),
-            }
+            self.0.join("calendar.yaml")
         }
     }
 
@@ -393,13 +393,13 @@ mod tests {
         )
         .unwrap();
 
-        let mut calendars = [fixture.calendar()];
-        let warnings = apply_preferences(&mut calendars, &fixture.config()).unwrap();
+        let discovery = load_calendars(&fixture.0, &fixture.config()).unwrap();
 
-        assert!(warnings.is_empty());
-        assert_eq!(calendars[0].display_name, "Renamed");
-        assert!(!calendars[0].visible);
-        assert_eq!(calendars[0].color.as_deref(), Some("base0B"));
+        assert!(discovery.warnings.is_empty());
+        assert_eq!(discovery.calendars[0].display_name, "Renamed");
+        assert!(!discovery.calendars[0].visible);
+        assert_eq!(discovery.calendars[0].color.as_deref(), Some("base0B"));
+        assert_eq!(discovery.calendars[0].color_slot(), "base0B");
         let contents = fs::read_to_string(fixture.config()).unwrap();
         assert!(contents.contains("user-note: keep"));
         assert!(contents.contains("extension: 7"));
@@ -416,12 +416,12 @@ mod tests {
         )
         .unwrap();
 
-        let mut calendars = [fixture.calendar()];
-        apply_preferences(&mut calendars, &fixture.config()).unwrap();
+        let discovery = load_calendars(&fixture.0, &fixture.config()).unwrap();
 
-        assert_eq!(calendars[0].display_name, "Folder name");
-        assert!(calendars[0].visible);
-        assert_eq!(calendars[0].color, None);
+        assert_eq!(discovery.calendars[0].display_name, "work");
+        assert!(discovery.calendars[0].visible);
+        assert_eq!(discovery.calendars[0].color, None);
+        assert_eq!(discovery.calendars[0].color_slot(), "base08");
     }
 
     #[test]
@@ -446,8 +446,7 @@ mod tests {
         )
         .unwrap();
 
-        let mut calendars = crate::discover_calendars(&fixture.0).unwrap().calendars;
-        apply_preferences(&mut calendars, &config_path).unwrap();
+        let calendars = load_calendars(&fixture.0, &config_path).unwrap().calendars;
         assert_eq!(
             calendars
                 .iter()
@@ -456,6 +455,8 @@ mod tests {
             ["personal", "work"]
         );
         assert!(!calendars[1].visible);
+        assert_eq!(calendars[0].color_slot(), "base08");
+        assert_eq!(calendars[1].color_slot(), "base09");
         let config = fs::read_to_string(config_path).unwrap();
         assert!(config.contains("user-note: keep"));
         assert!(config.contains("extension: 7"));
@@ -464,27 +465,21 @@ mod tests {
     #[test]
     fn reorder_rejects_unknown_missing_and_duplicate_ids() {
         let fixture = Fixture::new();
-        assert_eq!(
-            reorder_calendars(&fixture.0, &fixture.config(), &["unknown".into()])
-                .unwrap_err()
-                .kind(),
-            std::io::ErrorKind::InvalidInput
-        );
-        assert_eq!(
-            reorder_calendars(&fixture.0, &fixture.config(), &[])
-                .unwrap_err()
-                .kind(),
-            std::io::ErrorKind::InvalidInput
-        );
-        assert_eq!(
+        assert!(matches!(
+            reorder_calendars(&fixture.0, &fixture.config(), &["unknown".into()]),
+            Err(CalendarError::CalendarNotFound(_))
+        ));
+        assert!(matches!(
+            reorder_calendars(&fixture.0, &fixture.config(), &[]),
+            Err(CalendarError::Invalid(_))
+        ));
+        assert!(matches!(
             reorder_calendars(
                 &fixture.0,
                 &fixture.config(),
                 &["work".into(), "work".into()]
-            )
-            .unwrap_err()
-            .kind(),
-            std::io::ErrorKind::InvalidInput
-        );
+            ),
+            Err(CalendarError::Invalid(_))
+        ));
     }
 }

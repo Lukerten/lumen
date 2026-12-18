@@ -1,7 +1,9 @@
 use std::{fmt, str::FromStr};
 
 use ical::recur::IcalRecurDateTime;
-use thiserror::Error;
+use serde::Serialize;
+
+use crate::CalendarError;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Date {
@@ -10,15 +12,17 @@ pub struct Date {
     day: u8,
 }
 
-#[derive(Debug, Error)]
-#[error("{0}")]
-pub struct DateError(String);
+impl Serialize for Date {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+}
 
 impl FromStr for Date {
-    type Err = DateError;
+    type Err = CalendarError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        let invalid = || DateError(format!("invalid date {value:?}; expected YYYY-MM-DD"));
+        let invalid = || CalendarError::InvalidDate(value.to_owned());
         let mut parts = value.split('-');
         let (Some(year), Some(month), Some(day), None) =
             (parts.next(), parts.next(), parts.next(), parts.next())
@@ -43,7 +47,7 @@ impl FromStr for Date {
 
 impl Date {
     pub(crate) fn next(self) -> Option<Self> {
-        jiff_date(self)?.tomorrow().ok().map(Self::from_jiff)
+        self.to_jiff()?.tomorrow().ok().map(Self::from)
     }
 
     pub(crate) fn as_recur_date(self) -> IcalRecurDateTime {
@@ -58,24 +62,27 @@ impl Date {
         }
     }
 
-    pub(crate) fn add_days(mut self, count: usize) -> Option<Self> {
-        for _ in 0..count {
-            self = self.next()?;
-        }
-        Some(self)
+    pub(crate) fn add_days(self, count: usize) -> Option<Self> {
+        let days = i64::try_from(count).ok()?;
+        self.to_jiff()?
+            .checked_add(jiff::Span::new().days(days))
+            .ok()
+            .map(Self::from)
     }
 
-    fn from_jiff(date: jiff::civil::Date) -> Self {
+    pub(crate) fn to_jiff(self) -> Option<jiff::civil::Date> {
+        jiff::civil::Date::new(self.year as i16, self.month as i8, self.day as i8).ok()
+    }
+}
+
+impl From<jiff::civil::Date> for Date {
+    fn from(date: jiff::civil::Date) -> Self {
         Self {
             year: i32::from(date.year()),
             month: date.month() as u8,
             day: date.day() as u8,
         }
     }
-}
-
-fn jiff_date(date: Date) -> Option<jiff::civil::Date> {
-    jiff::civil::Date::new(date.year as i16, date.month as i8, date.day as i8).ok()
 }
 
 impl fmt::Display for Date {
@@ -95,14 +102,12 @@ pub struct DateRange {
 }
 
 impl DateRange {
-    pub fn new(from: Date, through: Date) -> Result<Self, DateError> {
+    pub fn new(from: Date, through: Date) -> Result<Self, CalendarError> {
         if from > through {
-            return Err(DateError("--from must be on or before --to".into()));
+            return Err(CalendarError::InvertedDateRange);
         }
         if through.next().is_none() {
-            return Err(DateError(
-                "--to is too large to form an inclusive range".into(),
-            ));
+            return Err(CalendarError::DateRangeOverflow);
         }
         Ok(Self { from, through })
     }

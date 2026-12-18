@@ -24,22 +24,13 @@ impl CalendarPaths {
 
     fn from_lookup(lookup: impl Fn(&str) -> Option<OsString>) -> io::Result<Self> {
         let non_empty = |name: &str| lookup(name).filter(|value| !value.is_empty());
-        let home = || {
-            non_empty("HOME")
-                .map(PathBuf::from)
-                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))
-        };
         let root = match non_empty(ROOT_OVERRIDE_VARIABLE) {
             Some(root) => PathBuf::from(root),
-            None => home()?.join(DEFAULT_ROOT_FOLDER),
-        };
-        let config_home = match non_empty("XDG_CONFIG_HOME") {
-            Some(path) => PathBuf::from(path),
-            None => home()?.join(".config"),
+            None => home(&lookup)?.join(DEFAULT_ROOT_FOLDER),
         };
         Ok(Self {
             root,
-            config: config_home.join(CONFIG_FILE),
+            config: config_home_from(&lookup)?.join(CONFIG_FILE),
         })
     }
 
@@ -50,6 +41,25 @@ impl CalendarPaths {
     pub fn config(&self) -> &Path {
         &self.config
     }
+}
+
+/// `$XDG_CONFIG_HOME`, or `~/.config` when it is unset or empty.
+pub fn config_home() -> io::Result<PathBuf> {
+    config_home_from(|name| std::env::var_os(name))
+}
+
+fn config_home_from(lookup: impl Fn(&str) -> Option<OsString>) -> io::Result<PathBuf> {
+    match lookup("XDG_CONFIG_HOME").filter(|value| !value.is_empty()) {
+        Some(path) => Ok(PathBuf::from(path)),
+        None => home(&lookup).map(|home| home.join(".config")),
+    }
+}
+
+fn home(lookup: &impl Fn(&str) -> Option<OsString>) -> io::Result<PathBuf> {
+    lookup("HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))
 }
 
 #[cfg(test)]
@@ -85,6 +95,15 @@ mod tests {
         .unwrap();
         assert_eq!(paths.root, PathBuf::from("/data/cal"));
         assert_eq!(paths.config, PathBuf::from("/cfg/lumen/calendar.yaml"));
+    }
+
+    #[test]
+    fn empty_config_home_falls_back_to_home() {
+        let paths = resolve(&[("HOME", "/home/me"), ("XDG_CONFIG_HOME", "")]).unwrap();
+        assert_eq!(
+            paths.config,
+            PathBuf::from("/home/me/.config/lumen/calendar.yaml")
+        );
     }
 
     #[test]

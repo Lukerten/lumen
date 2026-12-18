@@ -5,7 +5,7 @@ use std::{
 };
 
 use calendar::{
-    EventDraft, EventPatch, MutationError, RecurrenceScope, add_event, edit_event, move_event,
+    CalendarError, EventDraft, EventPatch, RecurrenceScope, add_event, edit_event, move_event,
 };
 
 struct Fixture(PathBuf);
@@ -168,7 +168,7 @@ fn recurring_edits_require_a_scope_and_apply_upcoming_changes() {
         &patch,
     )
     .unwrap_err();
-    assert!(matches!(missing_scope, MutationError::Invalid(_)));
+    assert!(matches!(missing_scope, CalendarError::ScopeRequired));
     let conflicting_scope = edit_event(
         fixture.root(),
         "work",
@@ -178,7 +178,10 @@ fn recurring_edits_require_a_scope_and_apply_upcoming_changes() {
         &patch,
     )
     .unwrap_err();
-    assert!(matches!(conflicting_scope, MutationError::Invalid(_)));
+    assert!(matches!(
+        conflicting_scope,
+        CalendarError::UnexpectedRecurrenceId
+    ));
 
     edit_event(
         fixture.root(),
@@ -254,7 +257,7 @@ fn edits_producing_invalid_icalendar_are_rejected_without_saving() {
     .unwrap_err();
 
     assert!(
-        matches!(error, MutationError::Invalid(message) if message.contains("not valid iCalendar"))
+        matches!(error, CalendarError::Invalid(message) if message.contains("not valid iCalendar"))
     );
     assert_eq!(
         fs::read_to_string(fixture.calendar_file()).unwrap(),

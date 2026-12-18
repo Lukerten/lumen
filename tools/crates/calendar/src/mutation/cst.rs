@@ -1,17 +1,21 @@
 use std::borrow::Cow;
 
-use super::*;
+use ical::tree::cst::{IcalCst, IcalItem};
+
+use super::{
+    EventPatch, MutatedEvent, ReminderPatch, format::alarm_lines, parse_document,
+    time::move_component,
+};
+use crate::{CalendarError, ical_time::IcalTime, ical_time::from_property};
 
 pub(super) fn apply_patch(
     event: &mut IcalCst<'_>,
     patch: &EventPatch,
-) -> Result<Option<(String, i64)>, MutationError> {
+) -> Result<Option<(String, i64)>, CalendarError> {
     let required_timezone = match &patch.start {
         Some(start) => move_component(event, start, patch.end.as_deref())?,
         None if patch.end.is_some() => {
-            return Err(MutationError::Invalid(
-                "an end date/time requires a start date/time".into(),
-            ));
+            return Err(CalendarError::EndWithoutStart);
         }
         None => None,
     };
@@ -56,9 +60,9 @@ pub(super) fn set_property_value(
     event: &mut IcalCst<'_>,
     name: &str,
     value: &str,
-) -> Result<(), MutationError> {
+) -> Result<(), CalendarError> {
     let line = property_line_mut(event, name).ok_or_else(|| {
-        MutationError::Invalid(format!("event is missing required {name} property"))
+        CalendarError::Invalid(format!("event is missing required {name} property"))
     })?;
     line.value.set(&[value]);
     Ok(())
@@ -68,7 +72,7 @@ pub(super) fn set_or_insert_property(
     event: &mut IcalCst<'_>,
     name: &str,
     value: &str,
-) -> Result<(), MutationError> {
+) -> Result<(), CalendarError> {
     if property_line(event, name).is_some() {
         set_property_value(event, name, value)
     } else {
@@ -84,10 +88,10 @@ pub(super) fn set_timed_property(
     name: &str,
     value: &str,
     timezone_id: &str,
-) -> Result<(), MutationError> {
+) -> Result<(), CalendarError> {
     set_or_insert_property(event, name, value)?;
     let line = property_line_mut(event, name)
-        .ok_or_else(|| MutationError::Invalid(format!("could not set {name}")))?;
+        .ok_or_else(|| CalendarError::Invalid(format!("could not set {name}")))?;
     line.params.retain(|parameter| {
         !parameter.name.get().eq_ignore_ascii_case("VALUE")
             && !parameter.name.get().eq_ignore_ascii_case("TZID")
@@ -106,10 +110,10 @@ pub(super) fn set_date_property(
     event: &mut IcalCst<'_>,
     name: &str,
     value: &str,
-) -> Result<(), MutationError> {
+) -> Result<(), CalendarError> {
     set_or_insert_property(event, name, value)?;
     let line = property_line_mut(event, name)
-        .ok_or_else(|| MutationError::Invalid(format!("could not set {name}")))?;
+        .ok_or_else(|| CalendarError::Invalid(format!("could not set {name}")))?;
     line.params.retain(|parameter| {
         !parameter.name.get().eq_ignore_ascii_case("VALUE")
             && !parameter.name.get().eq_ignore_ascii_case("TZID")
@@ -117,6 +121,16 @@ pub(super) fn set_date_property(
     line.params
         .push(ical::tree::param::node::IcalParamNode::parse("VALUE=DATE"));
     Ok(())
+}
+
+pub(super) fn property_line<'a, 'b>(
+    event: &'a IcalCst<'b>,
+    name: &str,
+) -> Option<&'a ical::tree::line::IcalLine<'b>> {
+    event.items.iter().find_map(|item| match item {
+        IcalItem::Prop(line) if line.name.get().eq_ignore_ascii_case(name) => Some(line),
+        _ => None,
+    })
 }
 
 pub(super) fn property_line_mut<'a, 'b>(
@@ -161,25 +175,56 @@ pub(super) fn event_uid(event: &IcalCst<'_>) -> Option<String> {
     property_value(event, "UID")
 }
 
+/// Reads a DATE, DATE-TIME or zoned DATE-TIME property. Missing properties give `None`.
+pub(super) fn time_property(
+    event: &IcalCst<'_>,
+    name: &str,
+) -> Result<Option<IcalTime>, CalendarError> {
+    let Some(line) = property_line(event, name) else {
+        return Ok(None);
+    };
+    let value = line.value.decode();
+    let tzid = tzid_param(line);
+    from_property(&value, tzid.as_deref()).map(Some)
+}
+
+/// Writes a time property with the parameters its shape needs.
+pub(super) fn set_time_property(
+    event: &mut IcalCst<'_>,
+    name: &str,
+    value: &IcalTime,
+) -> Result<(), CalendarError> {
+    let text = value.to_value();
+    match value {
+        IcalTime::Date(_) => set_date_property(event, name, &text),
+        IcalTime::Zoned(_, zone) => set_timed_property(event, name, &text, zone),
+        IcalTime::Floating(_) | IcalTime::Utc(_) => set_or_insert_property(event, name, &text),
+    }
+}
+
+fn tzid_param(line: &ical::tree::line::IcalLine<'_>) -> Option<String> {
+    line.params.iter().find_map(|parameter| {
+        if parameter.name.get().eq_ignore_ascii_case("TZID") {
+            parameter
+                .values
+                .first()
+                .map(|value| value.get().trim_matches('"').to_owned())
+        } else {
+            None
+        }
+    })
+}
+
 pub(super) fn mutation_event(event: &IcalCst<'_>) -> MutatedEvent {
     let start = property_value(event, "DTSTART");
-    let start_line = property_line(event, "DTSTART");
-    let timezone = start_line.and_then(|line| {
-        line.params.iter().find_map(|parameter| {
-            if parameter.name.get().eq_ignore_ascii_case("TZID") {
-                parameter
-                    .values
-                    .first()
-                    .map(|value| value.get().trim_matches('"').to_owned())
-            } else {
-                None
-            }
-        })
-    });
-    let all_day = start.as_deref().is_some_and(|value| value.len() == 8);
-    let floating = !all_day
-        && timezone.is_none()
-        && !start.as_deref().is_some_and(|value| value.ends_with('Z'));
+    let start_time = time_property(event, "DTSTART").ok().flatten();
+    let (all_day, floating, timezone) = match &start_time {
+        Some(IcalTime::Date(_)) => (true, false, None),
+        Some(IcalTime::Floating(_)) => (false, true, None),
+        Some(IcalTime::Utc(_)) => (false, false, None),
+        Some(IcalTime::Zoned(_, zone)) => (false, false, Some(zone.clone())),
+        None => (false, false, None),
+    };
     let decoded = event.decode();
     let component = decoded.components.first();
     MutatedEvent {
@@ -196,7 +241,7 @@ pub(super) fn mutation_event(event: &IcalCst<'_>) -> MutatedEvent {
         recurrence_rule: component.and_then(crate::source::recurrence_rule),
         reminders: component.map(crate::source::reminder_settings).unwrap_or(
             crate::ReminderSettings {
-                mode: "fallback",
+                mode: crate::model::ReminderMode::Fallback,
                 offsets_seconds: Vec::new(),
             },
         ),
@@ -213,10 +258,10 @@ pub(super) fn is_event(component: &IcalCst<'_>) -> bool {
 pub(super) fn component_at<'a, 'b>(
     calendar: &'a IcalCst<'b>,
     index: usize,
-) -> Result<&'a IcalCst<'b>, MutationError> {
+) -> Result<&'a IcalCst<'b>, CalendarError> {
     match calendar.items.get(index) {
         Some(IcalItem::Component(component)) => Ok(component),
-        _ => Err(MutationError::Invalid(
+        _ => Err(CalendarError::Invalid(
             "selected event component is missing".into(),
         )),
     }
@@ -225,10 +270,10 @@ pub(super) fn component_at<'a, 'b>(
 pub(super) fn component_at_mut<'a, 'b>(
     calendar: &'a mut IcalCst<'b>,
     index: usize,
-) -> Result<&'a mut IcalCst<'b>, MutationError> {
+) -> Result<&'a mut IcalCst<'b>, CalendarError> {
     match calendar.items.get_mut(index) {
         Some(IcalItem::Component(component)) => Ok(component),
-        _ => Err(MutationError::Invalid(
+        _ => Err(CalendarError::Invalid(
             "selected event component is missing".into(),
         )),
     }

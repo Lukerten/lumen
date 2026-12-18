@@ -1,30 +1,20 @@
-use std::{collections::BTreeSet, fs, path::Path};
+use std::{fs, path::Path};
 
 use ical::{
-    ical::Ical,
-    param::IcalParam,
-    recur::{IcalRecurDateTime, instant::IcalRecurTimeline, set::IcalRecurOverride},
-    tree::cst::IcalCst,
-    tz::IcalTz,
-    value::IcalValue,
+    ical::Ical, recur::IcalRecurDateTime, tree::cst::IcalCst, tz::IcalTz, value::IcalValue,
 };
 
 use crate::{
-    Date, DateRange, EventOccurrence, QueryResult,
+    Date, DateRange, EventOccurrence, QueryResult, format_minutes,
+    series::series_in,
     source::{
-        collect_direct_ics_files, collect_ics_files, property_text, recurrence_rule,
-        reminder_settings,
+        collect_direct_ics_files, local_datetime, property_text, recurrence_rule, reminder_settings,
     },
 };
 
-pub fn events_in_range(directory: &Path, range: DateRange) -> Result<QueryResult, std::io::Error> {
-    let mut files = Vec::new();
-    let mut result = QueryResult::default();
-    collect_ics_files(directory, &mut files, &mut result.warnings)?;
-    files.sort();
-
-    collect_events(files, range, result)
-}
+/// Occurrences are fetched this much wider than the requested range, so that events crossing
+/// the edges are not lost to timezone offsets.
+const EVENT_RANGE_PADDING: i64 = 2 * 86_400;
 
 pub(crate) fn events_in_calendar(
     directory: &Path,
@@ -40,8 +30,8 @@ fn collect_events(
     mut result: QueryResult,
 ) -> Result<QueryResult, std::io::Error> {
     let (from, until) = range.seconds();
-    let from = from.saturating_sub(2 * 86_400);
-    let until = until.saturating_add(2 * 86_400);
+    let from = from.saturating_sub(EVENT_RANGE_PADDING);
+    let until = until.saturating_add(EVENT_RANGE_PADDING);
     let mut events = Vec::new();
     for path in files {
         let contents = match fs::read(&path) {
@@ -76,79 +66,25 @@ fn collect_calendar_events(
     events: &mut Vec<(i64, EventOccurrence)>,
 ) {
     let zones = IcalTz::of_components(&calendar.components);
-    let series = calendar
-        .components
-        .iter()
-        .filter(|component| &*component.name == "VEVENT")
-        .filter_map(|component| property_text(component, "UID").map(|uid| (uid, component)))
-        .filter(|(_, component)| property_text(component, "RECURRENCE-ID").is_none())
-        .collect::<Vec<_>>();
-    let uids: BTreeSet<String> = series.iter().map(|(uid, _)| (*uid).to_owned()).collect();
-
-    for uid in uids {
-        let Some((_, master)) = series
-            .iter()
-            .find(|(candidate, _)| *candidate == uid.as_str())
-        else {
-            continue;
-        };
-        if is_cancelled(master) {
-            continue;
-        }
-
-        let timeline = IcalRecurTimeline::of_uid(&calendar.components, &uid, &zones);
-        let overrides = calendar
-            .components
-            .iter()
-            .filter(|component| {
-                &*component.name == "VEVENT"
-                    && property_text(component, "UID") == Some(uid.as_str())
-            })
-            .filter_map(|component| {
-                let recurrence =
-                    IcalRecurOverride::of_component(component, &timeline.set().zone, &zones)?;
-                Some((
-                    recurrence,
-                    property_text(component, "SUMMARY").map(str::to_owned),
-                    is_cancelled(component),
-                    timezone_id(component),
-                    reminder_settings(component),
-                ))
-            })
-            .collect::<Vec<_>>();
-        let base_title = property_text(master, "SUMMARY")
+    for series in series_in(&calendar.components, &zones) {
+        let base_title = property_text(series.master, "SUMMARY")
             .unwrap_or("(untitled event)")
             .to_owned();
-        let master_timezone = timezone_id(master);
-        let recurring = master
-            .props
-            .iter()
-            .any(|property| matches!(&*property.name, "RRULE" | "RDATE"));
-        let recurrence_uses_utc =
-            property_value(master, "DTSTART").is_some_and(|value| value.ends_with(['Z', 'z']));
+        let recurrence_uses_utc = property_value(series.master, "DTSTART")
+            .is_some_and(|value| value.ends_with(['Z', 'z']));
 
-        for occurrence in timeline.expand(from, until) {
-            let override_info = overrides
-                .iter()
-                .find(|(recurrence, _, _, _, _)| recurrence.id == occurrence.id);
-            let reminder_override = override_info.or_else(|| {
-                overrides
-                    .iter()
-                    .filter(|(recurrence, _, _, _, _)| {
-                        recurrence.this_and_future && recurrence.id < occurrence.id
-                    })
-                    .max_by_key(|(recurrence, _, _, _, _)| recurrence.id)
-            });
-            if override_info.is_some_and(|(_, _, cancelled, _, _)| *cancelled) {
+        for occurrence in series.timeline.expand(from, until) {
+            let override_info = series.override_for(occurrence.id);
+            if override_info.is_some_and(|item| item.cancelled) {
                 continue;
             }
 
             let title = override_info
-                .and_then(|(_, title, _, _, _)| title.clone())
+                .and_then(|item| item.title.clone())
                 .unwrap_or_else(|| base_title.clone());
             let timezone = override_info
-                .and_then(|(_, _, _, timezone, _)| timezone.as_deref())
-                .or(master_timezone.as_deref());
+                .and_then(|item| item.timezone.as_deref())
+                .or(series.timezone.as_deref());
             let zone = timezone.and_then(|id| zones.iter().find(|zone| zone.id == id));
             let local_start = local_datetime(occurrence.start, zone);
             let local_date = Date::from_civil(local_start);
@@ -165,23 +101,29 @@ fn collect_calendar_events(
             events.push((
                 occurrence.start,
                 EventOccurrence {
-                    uid: uid.clone(),
+                    uid: series.uid.to_owned(),
                     title,
                     start: format_time(occurrence.start, occurrence.date, occurrence.floating),
                     end: format_time(occurrence.end, occurrence.date, occurrence.floating),
                     all_day: occurrence.date,
                     floating: occurrence.floating,
                     timezone: timezone.map(str::to_owned),
-                    recurring,
-                    recurrence_id: recurring.then(|| {
+                    recurring: series.recurring,
+                    recurrence_id: series.recurring.then(|| {
                         format_recurrence_id(occurrence.id, occurrence.date, recurrence_uses_utc)
                     }),
-                    recurrence_rule: recurrence_rule(master),
-                    reminders: reminder_override
-                        .map(|(_, _, _, _, reminders)| reminders.clone())
-                        .unwrap_or_else(|| reminder_settings(master)),
+                    recurrence_rule: recurrence_rule(series.master),
+                    reminders: override_info.map_or_else(
+                        || reminder_settings(series.master),
+                        |item| item.reminders.clone(),
+                    ),
                     local_start: format_local_datetime(occurrence.start, occurrence.date, zone),
                     local_end: format_local_datetime(occurrence.end, occurrence.date, zone),
+                    duration_label: duration_label(
+                        occurrence.start,
+                        occurrence.end,
+                        occurrence.date,
+                    ),
                     local_date,
                     sort_start: occurrence.start,
                     local_time: (!occurrence.date)
@@ -224,27 +166,12 @@ fn format_recurrence_id(value: IcalRecurDateTime, all_day: bool, utc: bool) -> S
     )
 }
 
-fn local_datetime(seconds: i64, zone: Option<&IcalTz>) -> IcalRecurDateTime {
-    zone.map_or_else(
-        || IcalRecurDateTime::from_seconds(seconds),
-        |zone| zone.local(seconds),
-    )
-}
-
-fn timezone_id(component: &ical::component::IcalComponent<'_>) -> Option<String> {
-    let start = component
-        .props
-        .iter()
-        .find(|property| &*property.name == "DTSTART")?;
-    start.params.iter().find_map(|parameter| match parameter {
-        IcalParam::TzId(timezone) => Some(timezone.to_string()),
-        _ => None,
-    })
-}
-
-fn is_cancelled(component: &ical::component::IcalComponent<'_>) -> bool {
-    property_text(component, "STATUS")
-        .is_some_and(|status| status.eq_ignore_ascii_case("CANCELLED"))
+fn duration_label(start: i64, end: i64, all_day: bool) -> String {
+    if all_day {
+        "All day".into()
+    } else {
+        format_minutes((end - start) / 60)
+    }
 }
 
 fn format_time(seconds: i64, all_day: bool, floating: bool) -> String {

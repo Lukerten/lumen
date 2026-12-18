@@ -1,73 +1,60 @@
-use std::path::Path;
+use std::collections::BTreeMap;
 
 use crate::{
-    AgendaEntry, AgendaResult, Calendar, Date, DateRange, EventOccurrence,
-    events::events_in_calendar, events_in_range,
+    AgendaEntry, AgendaResult, Calendar, CalendarError, CalendarEventOccurrence, CalendarFilter,
+    Date, DateRange, events_in_calendars,
 };
 
 const AGENDA_EXTRA_DAYS: usize = 41;
 
-/// Agenda over every `.ics` file beneath `directory`, recursively.
-pub fn agenda_in_range(directory: &Path, first_day: Date) -> Result<AgendaResult, std::io::Error> {
-    let range = agenda_range(first_day)?;
-    let query = events_in_range(directory, range)?;
-    let mut result = AgendaResult {
-        warnings: query.warnings,
-        ..AgendaResult::default()
-    };
-    add_events(&mut result, query.events, range);
-    Ok(result)
-}
-
-/// Agenda over the given calendars, reading only each calendar's own folder so
-/// nested child calendars are never counted as part of their parent.
-pub fn agenda_in_calendars<'a>(
-    calendars: impl IntoIterator<Item = &'a Calendar>,
+/// Agenda over the loaded calendars matching `filter`, built purely from `events_in_calendars`.
+pub fn agenda_in_calendars(
+    calendars: &[Calendar],
     first_day: Date,
-) -> Result<AgendaResult, std::io::Error> {
+    filter: &CalendarFilter,
+) -> Result<AgendaResult, CalendarError> {
     let range = agenda_range(first_day)?;
-    let mut result = AgendaResult::default();
-    for calendar in calendars {
-        let mut query = events_in_calendar(calendar.path(), range)?;
-        result.warnings.append(&mut query.warnings);
-        add_events(&mut result, query.events, range);
-    }
-    Ok(result)
+    let query = events_in_calendars(calendars, range, filter)?;
+    Ok(AgendaResult {
+        days: agenda_from_events(&query.events, range),
+        warnings: query.warnings,
+    })
 }
 
-fn agenda_range(first_day: Date) -> Result<DateRange, std::io::Error> {
-    let through = first_day.add_days(AGENDA_EXTRA_DAYS).ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::InvalidInput, "agenda date is too late")
-    })?;
+fn agenda_range(first_day: Date) -> Result<DateRange, CalendarError> {
+    let through = first_day
+        .add_days(AGENDA_EXTRA_DAYS)
+        .ok_or(CalendarError::DateRangeOverflow)?;
     DateRange::new(first_day, through)
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidInput, error))
 }
 
-fn add_events(result: &mut AgendaResult, events: Vec<EventOccurrence>, range: DateRange) {
+fn agenda_from_events(
+    events: &[CalendarEventOccurrence],
+    range: DateRange,
+) -> BTreeMap<Date, Vec<AgendaEntry>> {
     let (first_day, through) = (range.from, range.through);
+    let mut days: BTreeMap<Date, Vec<AgendaEntry>> = BTreeMap::new();
     for event in events {
-        let mut day = event.local_date.max(first_day);
-        let last_day = event.local_last_date.min(through);
+        let occurrence = &event.occurrence;
+        let mut day = occurrence.local_date.max(first_day);
+        let last_day = occurrence.local_last_date.min(through);
         while day <= last_day {
-            let time = if event.all_day {
+            let time = if occurrence.all_day {
                 "All day".into()
-            } else if day > event.local_date {
+            } else if day > occurrence.local_date {
                 "Continues".into()
             } else {
-                event.local_time.clone().unwrap_or_default()
+                occurrence.local_time.clone().unwrap_or_default()
             };
-            result
-                .days
-                .entry(day.to_string())
-                .or_default()
-                .push(AgendaEntry {
-                    title: event.title.clone(),
-                    time,
-                });
+            days.entry(day).or_default().push(AgendaEntry {
+                title: occurrence.title.clone(),
+                time,
+            });
             day = match day.next() {
                 Some(next) => next,
                 None => break,
             };
         }
     }
+    days
 }

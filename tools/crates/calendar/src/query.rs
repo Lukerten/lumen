@@ -1,25 +1,27 @@
-use std::{collections::BTreeSet, io, path::Path};
+use std::collections::BTreeSet;
 
 use crate::{
-    Calendar, CalendarDetailsResult, CalendarEventDetails, CalendarEventOccurrence,
+    Calendar, CalendarDetailsResult, CalendarError, CalendarEventDetails, CalendarEventOccurrence,
     CalendarQueryResult, DateRange, details::calendar_event_details as read_calendar_event_details,
-    events::events_in_calendar, load_calendars,
+    events::events_in_calendar,
 };
 
-/// Events of the requested calendars, or of every visible calendar when none
-/// are requested. Hidden calendars are included only when requested by ID.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct CalendarFilter {
+    pub include: Vec<String>,
+    pub exclude: Vec<String>,
+    pub include_hidden: bool,
+}
+
+/// Events of the calendars matching `filter`. Hidden calendars are excluded
+/// unless `filter.include_hidden` is set.
 pub fn events_in_calendars(
-    root: &Path,
-    config: &Path,
+    calendars: &[Calendar],
     range: DateRange,
-    calendar_ids: &[String],
-) -> Result<CalendarQueryResult, io::Error> {
-    let discovery = load_calendars(root, config)?;
-    let selected = select_calendars(&discovery.calendars, calendar_ids)?;
-    let mut result = CalendarQueryResult {
-        warnings: discovery.warnings,
-        ..CalendarQueryResult::default()
-    };
+    filter: &CalendarFilter,
+) -> Result<CalendarQueryResult, CalendarError> {
+    let selected = select_calendars(calendars, filter)?;
+    let mut result = CalendarQueryResult::default();
 
     for calendar in selected {
         let mut query = events_in_calendar(&calendar.path, range)?;
@@ -29,6 +31,7 @@ pub fn events_in_calendars(
                 occurrence,
                 calendar_id: calendar.id.clone(),
                 calendar_name: calendar.display_name.clone(),
+                color_slot: calendar.color_slot().to_owned(),
             });
         }
     }
@@ -43,60 +46,54 @@ pub fn events_in_calendars(
 }
 
 pub fn calendar_event_details(
-    root: &Path,
-    config: &Path,
+    calendars: &[Calendar],
     calendar_id: &str,
     uid: &str,
-) -> Result<CalendarDetailsResult, io::Error> {
-    let discovery = load_calendars(root, config)?;
-    let calendar = discovery
-        .calendars
+) -> Result<CalendarDetailsResult, CalendarError> {
+    let calendar = calendars
         .iter()
         .find(|calendar| calendar.id == calendar_id)
-        .ok_or_else(|| not_found(format!("calendar {calendar_id:?} not found")))?;
-    let mut result = read_calendar_event_details(&calendar.path, uid)?;
-    let mut warnings = discovery.warnings;
-    warnings.append(&mut result.warnings);
+        .ok_or_else(|| CalendarError::CalendarNotFound(calendar_id.to_owned()))?;
+    let result = read_calendar_event_details(&calendar.path, uid)?;
     Ok(CalendarDetailsResult {
         details: result.details.map(|details| CalendarEventDetails {
             details,
             calendar_id: calendar.id.clone(),
             calendar_name: calendar.display_name.clone(),
         }),
-        warnings,
+        warnings: result.warnings,
     })
 }
 
 fn select_calendars<'a>(
     calendars: &'a [Calendar],
-    calendar_ids: &[String],
-) -> Result<Vec<&'a Calendar>, io::Error> {
-    if calendar_ids.is_empty() {
-        return Ok(calendars
-            .iter()
-            .filter(|calendar| calendar.visible)
-            .collect());
+    filter: &CalendarFilter,
+) -> Result<Vec<&'a Calendar>, CalendarError> {
+    let known = calendars
+        .iter()
+        .map(|calendar| calendar.id.as_str())
+        .collect::<BTreeSet<_>>();
+    for id in filter.include.iter().chain(&filter.exclude) {
+        if !known.contains(id.as_str()) {
+            return Err(CalendarError::CalendarNotFound(id.clone()));
+        }
     }
-    let requested = calendar_ids
+    let included = filter
+        .include
         .iter()
         .map(String::as_str)
         .collect::<BTreeSet<_>>();
-    let selected = calendars
+    let excluded = filter
+        .exclude
         .iter()
-        .filter(|calendar| requested.contains(calendar.id.as_str()))
-        .collect::<Vec<_>>();
-    if selected.len() != requested.len() {
-        let known = calendars
-            .iter()
-            .map(|calendar| calendar.id.as_str())
-            .collect::<BTreeSet<_>>();
-        if let Some(missing) = requested.iter().find(|id| !known.contains(**id)) {
-            return Err(not_found(format!("calendar {missing:?} not found")));
-        }
-    }
-    Ok(selected)
-}
-
-fn not_found(message: String) -> io::Error {
-    io::Error::new(io::ErrorKind::NotFound, message)
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>();
+    Ok(calendars
+        .iter()
+        .filter(|calendar| {
+            (included.is_empty() || included.contains(calendar.id.as_str()))
+                && !excluded.contains(calendar.id.as_str())
+                && (filter.include_hidden || calendar.visible)
+        })
+        .collect())
 }

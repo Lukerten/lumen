@@ -5,6 +5,17 @@ use std::{
 
 use serde::Serialize;
 
+use crate::CalendarError;
+
+/// Base16 accent slots cycled for calendars without an explicit color preference.
+pub const ACCENT_SLOTS: [&str; 8] = [
+    "base08", "base09", "base0A", "base0B", "base0C", "base0D", "base0E", "base0F",
+];
+
+pub fn fallback_color_slot(index: usize) -> &'static str {
+    ACCENT_SLOTS[index % ACCENT_SLOTS.len()]
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Calendar {
     pub id: String,
@@ -12,12 +23,18 @@ pub struct Calendar {
     pub visible: bool,
     pub color: Option<String>,
     #[serde(skip)]
+    pub(crate) color_slot: String,
+    #[serde(skip)]
     pub(crate) path: PathBuf,
 }
 
 impl Calendar {
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    pub fn color_slot(&self) -> &str {
+        &self.color_slot
     }
 }
 
@@ -27,34 +44,36 @@ pub struct CalendarDiscovery {
     pub warnings: Vec<String>,
 }
 
-pub fn discover_calendars(root: &Path) -> Result<CalendarDiscovery, std::io::Error> {
-    let mut result = CalendarDiscovery::default();
-    discover_in(root, root, &mut result)?;
-    result
-        .calendars
-        .sort_by(|left, right| left.id.cmp(&right.id));
-    Ok(result)
+pub(crate) struct DiscoveredCalendar {
+    pub id: String,
+    pub display_name: String,
+    pub path: PathBuf,
 }
 
-pub fn calendar_path(root: &Path, id: &str) -> Result<PathBuf, std::io::Error> {
-    let discovery = discover_calendars(root)?;
-    discovery
-        .calendars
+pub(crate) fn discover_calendars(
+    root: &Path,
+) -> Result<(Vec<DiscoveredCalendar>, Vec<String>), std::io::Error> {
+    let mut calendars = Vec::new();
+    let mut warnings = Vec::new();
+    discover_in(root, root, &mut calendars, &mut warnings)?;
+    calendars.sort_by(|left, right| left.id.cmp(&right.id));
+    Ok((calendars, warnings))
+}
+
+pub(crate) fn calendar_path(root: &Path, id: &str) -> Result<PathBuf, CalendarError> {
+    let (calendars, _) = discover_calendars(root)?;
+    calendars
         .into_iter()
         .find(|calendar| calendar.id == id)
         .map(|calendar| calendar.path)
-        .ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                format!("unknown calendar ID {id:?}"),
-            )
-        })
+        .ok_or_else(|| CalendarError::CalendarNotFound(id.to_owned()))
 }
 
 fn discover_in(
     root: &Path,
     directory: &Path,
-    result: &mut CalendarDiscovery,
+    calendars: &mut Vec<DiscoveredCalendar>,
+    warnings: &mut Vec<String>,
 ) -> Result<(), std::io::Error> {
     let entries = fs::read_dir(directory)?;
     let mut children = Vec::new();
@@ -64,9 +83,7 @@ fn discover_in(
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
-                result
-                    .warnings
-                    .push(format!("{}: {error}", directory.display()));
+                warnings.push(format!("{}: {error}", directory.display()));
                 continue;
             }
         };
@@ -74,7 +91,7 @@ fn discover_in(
         let file_type = match entry.file_type() {
             Ok(file_type) => file_type,
             Err(error) => {
-                result.warnings.push(format!("{}: {error}", path.display()));
+                warnings.push(format!("{}: {error}", path.display()));
                 continue;
             }
         };
@@ -104,26 +121,20 @@ fn discover_in(
             Ok(_) => folder_name,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => folder_name,
             Err(error) => {
-                result
-                    .warnings
-                    .push(format!("{}: {error}", display_name_path.display()));
+                warnings.push(format!("{}: {error}", display_name_path.display()));
                 folder_name
             }
         };
-        result.calendars.push(Calendar {
+        calendars.push(DiscoveredCalendar {
             id,
             display_name,
-            visible: true,
-            color: None,
             path: directory.to_owned(),
         });
     }
 
     for child in children {
-        if let Err(error) = discover_in(root, &child, result) {
-            result
-                .warnings
-                .push(format!("{}: {error}", child.display()));
+        if let Err(error) = discover_in(root, &child, calendars, warnings) {
+            warnings.push(format!("{}: {error}", child.display()));
         }
     }
     Ok(())

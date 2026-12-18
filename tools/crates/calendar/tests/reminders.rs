@@ -4,7 +4,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use calendar::reminders_until;
+use calendar::{load_calendars, reminders_until};
 
 #[test]
 fn reminder_query_uses_fallback_alarm_and_calendar_visibility() {
@@ -23,25 +23,17 @@ fn reminder_query_uses_fallback_alarm_and_calendar_visibility() {
         ),
     )
     .unwrap();
-    let due = reminders_until(
-        &root,
-        &root.join("missing-config.yaml"),
-        start - 7200,
-        start,
-    )
-    .unwrap();
+    let calendars = load_calendars(&root, &root.join("missing-config.yaml"))
+        .unwrap()
+        .calendars;
+    let due = reminders_until(&calendars, start - 7200, start).unwrap();
     assert_eq!(due.reminders.len(), 1);
     assert_eq!(due.reminders[0].scheduled_at, start - 3600);
     assert!(
-        reminders_until(
-            &root,
-            &root.join("missing-config.yaml"),
-            start - 3500,
-            start,
-        )
-        .unwrap()
-        .reminders
-        .is_empty()
+        reminders_until(&calendars, start - 3500, start)
+            .unwrap()
+            .reminders
+            .is_empty()
     );
 
     fs::create_dir_all(root.join("settings")).unwrap();
@@ -50,16 +42,14 @@ fn reminder_query_uses_fallback_alarm_and_calendar_visibility() {
         "version: 1\ncalendars:\n  work:\n    visible: false\n",
     )
     .unwrap();
-    assert!(
-        reminders_until(
-            &root,
-            &root.join("settings/calendars.yaml"),
-            start - 7200,
-            start,
-        )
+    let hidden = load_calendars(&root, &root.join("settings/calendars.yaml"))
         .unwrap()
-        .reminders
-        .is_empty()
+        .calendars;
+    assert!(
+        reminders_until(&hidden, start - 7200, start)
+            .unwrap()
+            .reminders
+            .is_empty()
     );
     fs::remove_dir_all(root).unwrap();
 }
@@ -82,7 +72,10 @@ fn explicit_no_reminder_suppresses_fallback() {
         ),
     )
     .unwrap();
-    let result = reminders_until(&root, &root.join("config.yaml"), start - 7200, start).unwrap();
+    let calendars = load_calendars(&root, &root.join("config.yaml"))
+        .unwrap()
+        .calendars;
+    let result = reminders_until(&calendars, start - 7200, start).unwrap();
     assert!(result.reminders.is_empty());
     fs::remove_dir_all(root).unwrap();
 }
@@ -111,13 +104,10 @@ fn native_valarm_rules_resolve_day_durations_across_dst() {
     let at_nine_local = ical::recur::IcalRecurDateTime::parse("20240310T130000Z")
         .unwrap()
         .seconds();
-    let result = reminders_until(
-        &root,
-        &root.join("config.yaml"),
-        at_nine_local - 60,
-        at_nine_local + 60,
-    )
-    .unwrap();
+    let calendars = load_calendars(&root, &root.join("config.yaml"))
+        .unwrap()
+        .calendars;
+    let result = reminders_until(&calendars, at_nine_local - 60, at_nine_local + 60).unwrap();
     assert_eq!(result.reminders.len(), 1);
     assert_eq!(result.reminders[0].scheduled_at, at_nine_local);
     fs::remove_dir_all(root).unwrap();
@@ -140,13 +130,11 @@ fn all_day_fallback_is_scheduled_on_the_event_date() {
         ),
     )
     .unwrap();
-    let result = reminders_until(
-        &root,
-        &root.join("config.yaml"),
-        event_date - 24 * 3600,
-        event_date + 24 * 3600,
-    )
-    .unwrap();
+    let calendars = load_calendars(&root, &root.join("config.yaml"))
+        .unwrap()
+        .calendars;
+    let result =
+        reminders_until(&calendars, event_date - 24 * 3600, event_date + 24 * 3600).unwrap();
     assert_eq!(result.reminders.len(), 1);
     assert_eq!(result.reminders[0].time_context, "2026-12-15");
     let window = event_date - 24 * 3600..event_date + 24 * 3600;

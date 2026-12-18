@@ -1,14 +1,12 @@
-use std::path::PathBuf;
-
 use std::{
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use calendar::{
-    Date, DateRange, agenda_in_calendars, agenda_in_range, calendar_event_details,
-    events_in_calendars, events_in_range, load_calendars,
+    CalendarFilter, Date, DateRange, agenda_in_calendars, calendar_event_details,
+    events_in_calendars, load_calendars,
 };
 
 fn fixture_directory() -> PathBuf {
@@ -22,25 +20,36 @@ fn date(value: &str) -> Date {
 #[test]
 fn reads_calendar_events_and_builds_the_agenda() {
     let root = fixture_directory();
+    let calendars = load_calendars(&root, &root.join("missing-settings.yaml"))
+        .unwrap()
+        .calendars;
     let range = DateRange::new(date("2026-03-02"), date("2026-03-23")).unwrap();
-    let result = events_in_range(&root, range).unwrap();
+    let result = events_in_calendars(&calendars, range, &CalendarFilter::default()).unwrap();
 
     assert_eq!(result.events.len(), 5);
-    assert_eq!(result.events[0].title, "Weekly meeting");
-    assert_eq!(result.events[0].local_start, "2026-03-02T09:00:00");
-    assert_eq!(result.events[0].local_end, "2026-03-02T10:00:00");
+    assert_eq!(result.events[0].occurrence.title, "Weekly meeting");
     assert_eq!(
-        result.events[0].recurrence_id.as_deref(),
+        result.events[0].occurrence.local_start,
+        "2026-03-02T09:00:00"
+    );
+    assert_eq!(result.events[0].occurrence.local_end, "2026-03-02T10:00:00");
+    assert_eq!(
+        result.events[0].occurrence.recurrence_id.as_deref(),
         Some("20260302T090000")
     );
-    assert_eq!(result.events[1].start, "2026-03-10");
-    assert!(result.events[1].all_day);
+    assert_eq!(result.events[0].occurrence.duration_label, "1 h");
+    assert_eq!(result.events[1].occurrence.start, "2026-03-10");
+    assert!(result.events[1].occurrence.all_day);
+    assert_eq!(result.events[1].occurrence.duration_label, "All day");
+    assert_eq!(result.events[0].color_slot, "base08");
 
     let selected = events_in_calendars(
-        &root,
-        &root.join("missing-settings.yaml"),
+        &calendars,
         range,
-        &["nested".into()],
+        &CalendarFilter {
+            include: vec!["nested".into()],
+            ..CalendarFilter::default()
+        },
     )
     .unwrap();
     assert_eq!(selected.events.len(), 5);
@@ -51,12 +60,13 @@ fn reads_calendar_events_and_builds_the_agenda() {
             .all(|event| event.calendar_id == "nested")
     );
 
-    let agenda = agenda_in_range(&root, date("2026-03-02")).unwrap();
-    assert_eq!(agenda.days["2026-03-02"][0].time, "09:00");
-    assert_eq!(agenda.days["2026-03-10"][0].time, "All day");
+    let agenda =
+        agenda_in_calendars(&calendars, date("2026-03-02"), &CalendarFilter::default()).unwrap();
+    assert_eq!(agenda.days[&date("2026-03-02")][0].time, "09:00");
+    assert_eq!(agenda.days[&date("2026-03-10")][0].time, "All day");
 }
 
-struct NestedCalendars(std::path::PathBuf);
+struct NestedCalendars(PathBuf);
 
 impl NestedCalendars {
     /// `parent` holds one event, its hidden child `parent/child` holds another.
@@ -82,13 +92,13 @@ impl NestedCalendars {
         );
         fs::write(
             root.join("calendar.yaml"),
-            "version: 1\ncalendars:\n  parent:\n    name: Family\n  parent/child:\n    visible: false\n",
+            "version: 1\ncalendars:\n  parent:\n    name: Family\n    color: base0C\n  parent/child:\n    visible: false\n",
         )
         .unwrap();
         Self(root)
     }
 
-    fn config(&self) -> std::path::PathBuf {
+    fn config(&self) -> PathBuf {
         self.0.join("calendar.yaml")
     }
 }
@@ -114,15 +124,14 @@ fn write_event(path: &Path, uid: &str, title: &str) {
 #[test]
 fn agenda_counts_nested_calendar_events_once_and_skips_hidden_children() {
     let fixture = NestedCalendars::new();
-    let discovery = load_calendars(&fixture.0, &fixture.config()).unwrap();
-    let visible = discovery
-        .calendars
-        .iter()
-        .filter(|calendar| calendar.visible);
+    let calendars = load_calendars(&fixture.0, &fixture.config())
+        .unwrap()
+        .calendars;
 
-    let agenda = agenda_in_calendars(visible, date("2026-03-02")).unwrap();
+    let agenda =
+        agenda_in_calendars(&calendars, date("2026-03-02"), &CalendarFilter::default()).unwrap();
 
-    let titles = agenda.days["2026-03-02"]
+    let titles = agenda.days[&date("2026-03-02")]
         .iter()
         .map(|entry| entry.title.as_str())
         .collect::<Vec<_>>();
@@ -130,25 +139,43 @@ fn agenda_counts_nested_calendar_events_once_and_skips_hidden_children() {
 }
 
 #[test]
-fn listing_uses_configured_names_and_hides_hidden_calendars_unless_requested() {
+fn listing_uses_configured_names_colors_and_hides_hidden_calendars_unless_requested() {
     let fixture = NestedCalendars::new();
+    let calendars = load_calendars(&fixture.0, &fixture.config())
+        .unwrap()
+        .calendars;
     let range = DateRange::new(date("2026-03-02"), date("2026-03-02")).unwrap();
 
-    let all = events_in_calendars(&fixture.0, &fixture.config(), range, &[]).unwrap();
-    assert_eq!(all.events.len(), 1);
-    assert_eq!(all.events[0].calendar_name, "Family");
+    let visible = events_in_calendars(&calendars, range, &CalendarFilter::default()).unwrap();
+    assert_eq!(visible.events.len(), 1);
+    assert_eq!(visible.events[0].calendar_name, "Family");
+    assert_eq!(visible.events[0].color_slot, "base0C");
 
-    let hidden = events_in_calendars(
-        &fixture.0,
-        &fixture.config(),
+    let skipped_hidden = events_in_calendars(
+        &calendars,
         range,
-        &["parent/child".into()],
+        &CalendarFilter {
+            include: vec!["parent/child".into()],
+            ..CalendarFilter::default()
+        },
     )
     .unwrap();
-    assert_eq!(hidden.events.len(), 1);
-    assert_eq!(hidden.events[0].occurrence.title, "Child event");
+    assert!(skipped_hidden.events.is_empty());
 
-    let details =
-        calendar_event_details(&fixture.0, &fixture.config(), "parent", "parent@test").unwrap();
+    let included_hidden = events_in_calendars(
+        &calendars,
+        range,
+        &CalendarFilter {
+            include: vec!["parent/child".into()],
+            include_hidden: true,
+            ..CalendarFilter::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(included_hidden.events.len(), 1);
+    assert_eq!(included_hidden.events[0].occurrence.title, "Child event");
+    assert_eq!(included_hidden.events[0].color_slot, "base09");
+
+    let details = calendar_event_details(&calendars, "parent", "parent@test").unwrap();
     assert_eq!(details.details.unwrap().calendar_name, "Family");
 }

@@ -1,40 +1,17 @@
-use super::*;
-use ical::value::IcalValue;
-use jiff::tz::TimeZone;
+use ical::{recur::IcalRecurDateTime, value::IcalValue};
 
-pub(super) fn timezone_id(component: &ical::component::IcalComponent<'_>) -> Option<String> {
-    component
-        .props
-        .iter()
-        .find(|property| &*property.name == "DTSTART")?
-        .params
-        .iter()
-        .find_map(|parameter| match parameter {
-            IcalParam::TzId(timezone) => Some(timezone.to_string()),
-            _ => None,
-        })
-}
+use crate::{CalendarError, Date, ical_time::system_zone};
 
-pub(super) fn local_datetime(seconds: i64, zone: Option<&IcalTz>) -> IcalRecurDateTime {
-    zone.map_or_else(
-        || IcalRecurDateTime::from_seconds(seconds),
-        |zone| zone.local(seconds),
-    )
-}
-
-pub(super) fn all_day_midnight(date: Date) -> Result<i64, std::io::Error> {
-    let zone = TimeZone::try_system().map_err(std::io::Error::other)?;
-    let timezone_id = zone
-        .iana_name()
-        .ok_or_else(|| std::io::Error::other("system timezone has no IANA identifier"))?;
-    let local_date = date
-        .to_string()
-        .parse::<jiff::civil::Date>()
-        .map_err(std::io::Error::other)?;
-    let midnight = local_date
+/// The instant at which an all-day event starts: local midnight in the system zone.
+pub(super) fn all_day_midnight(date: Date) -> Result<i64, CalendarError> {
+    let zone = system_zone()?;
+    let day = date
+        .to_jiff()
+        .ok_or_else(|| CalendarError::InvalidDate(date.to_string()))?;
+    let midnight = day
         .at(0, 0, 0, 0)
-        .in_tz(timezone_id)
-        .map_err(std::io::Error::other)?;
+        .in_tz(&zone)
+        .map_err(|error| CalendarError::Invalid(error.to_string()))?;
     Ok(midnight.timestamp().as_second())
 }
 

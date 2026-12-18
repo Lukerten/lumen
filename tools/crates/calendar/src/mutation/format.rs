@@ -1,53 +1,5 @@
-use super::*;
-use jiff::civil::DateTime;
-
-use crate::Date;
-
-pub(super) fn parse_date(value: &str) -> Result<Date, MutationError> {
-    value
-        .parse::<Date>()
-        .map_err(|error| MutationError::Invalid(error.to_string()))
-}
-
-pub(super) fn compact_date(value: &str) -> Result<String, MutationError> {
-    parse_date(value)?;
-    Ok(value.replace('-', ""))
-}
-
-pub(super) fn parse_datetime(value: &str) -> Result<DateTime, MutationError> {
-    let normalized = if value.len() == 16 {
-        format!("{value}:00")
-    } else {
-        value.to_owned()
-    };
-    normalized.parse().map_err(|error| {
-        MutationError::Invalid(format!("invalid local date-time {value:?}: {error}"))
-    })
-}
-
-pub(super) fn compact_datetime(value: &str) -> Result<String, MutationError> {
-    let value = value.split('.').next().unwrap_or(value);
-    let (date, time) = value
-        .split_once('T')
-        .ok_or_else(|| MutationError::Invalid("invalid local date-time".into()))?;
-    if date.len() != 10 || time.len() != 8 {
-        return Err(MutationError::Invalid(
-            "date-time must have second precision".into(),
-        ));
-    }
-    Ok(format!(
-        "{}T{}",
-        date.replace('-', ""),
-        time.replace(':', "")
-    ))
-}
-
-pub(super) fn compact_utc(value: &str) -> Result<String, MutationError> {
-    let value = value
-        .strip_suffix('Z')
-        .ok_or_else(|| MutationError::Invalid("system clock did not produce UTC".into()))?;
-    compact_datetime(value).map(|value| format!("{value}Z"))
-}
+use super::RecurrenceRule;
+use crate::{CalendarError, Date, ical_time::IcalTime};
 
 pub(super) fn escape_text(value: &str) -> String {
     value
@@ -75,158 +27,69 @@ pub(super) fn fold_line(line: &str) -> String {
     folded
 }
 
-pub(super) fn invalid_number(error: std::num::ParseIntError) -> MutationError {
-    MutationError::Invalid(error.to_string())
-}
-
-pub(super) fn parse_ical_duration_seconds(value: &str) -> Result<i64, MutationError> {
-    let body = value
-        .strip_prefix('P')
-        .ok_or_else(|| MutationError::Invalid("invalid RFC 5545 DURATION".into()))?;
-    if body.is_empty() || body.ends_with('T') || body.contains('-') || body.contains('+') {
-        return Err(MutationError::Invalid("invalid RFC 5545 DURATION".into()));
-    }
-    let (date_part, time_part) = body.split_once('T').unwrap_or((body, ""));
-    if date_part.contains('W') && (!date_part.ends_with('W') || !time_part.is_empty()) {
-        return Err(MutationError::Invalid(
-            "invalid RFC 5545 week DURATION".into(),
-        ));
-    }
-    let mut seconds = 0_i64;
-    if let Some(weeks) = date_part.strip_suffix('W') {
-        let weeks = parse_duration_number(weeks)?;
-        seconds = weeks
-            .checked_mul(7 * 86_400)
-            .ok_or_else(|| MutationError::Invalid("DURATION is too large".into()))?;
-    } else if let Some(days) = date_part.strip_suffix('D') {
-        let days = parse_duration_number(days)?;
-        seconds = days
-            .checked_mul(86_400)
-            .ok_or_else(|| MutationError::Invalid("DURATION is too large".into()))?;
-    } else if !date_part.is_empty() {
-        return Err(MutationError::Invalid(
-            "invalid RFC 5545 date DURATION".into(),
-        ));
-    }
-    let mut remaining = time_part;
-    for (unit, multiplier) in [('H', 3_600), ('M', 60), ('S', 1)] {
-        if let Some(index) = remaining.find(unit) {
-            let digits = &remaining[..index];
-            if digits.is_empty() {
-                return Err(MutationError::Invalid(
-                    "invalid RFC 5545 time DURATION".into(),
-                ));
-            }
-            let unit_seconds = parse_duration_number(digits)?
-                .checked_mul(multiplier)
-                .ok_or_else(|| MutationError::Invalid("DURATION is too large".into()))?;
-            seconds = seconds
-                .checked_add(unit_seconds)
-                .ok_or_else(|| MutationError::Invalid("DURATION is too large".into()))?;
-            remaining = &remaining[index + 1..];
-        }
-    }
-    if !remaining.is_empty() || (date_part.is_empty() && time_part.is_empty()) || seconds <= 0 {
-        return Err(MutationError::Invalid(
-            "invalid or non-positive RFC 5545 DURATION".into(),
-        ));
-    }
-    Ok(seconds)
-}
-
-fn parse_duration_number(value: &str) -> Result<i64, MutationError> {
-    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(MutationError::Invalid(
-            "invalid RFC 5545 DURATION number".into(),
-        ));
-    }
-    value.parse().map_err(invalid_number)
-}
-
 pub(super) fn recurrence_rule(
     recurrence: &RecurrenceRule,
     all_day: bool,
     timezone_id: Option<&str>,
-) -> Result<String, MutationError> {
-    if !matches!(
-        recurrence.frequency.as_str(),
-        "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY"
-    ) {
-        return Err(MutationError::Invalid(
-            "frequency must be daily, weekly, monthly, or yearly".into(),
-        ));
-    }
+) -> Result<String, CalendarError> {
     if recurrence.interval == Some(0) {
-        return Err(MutationError::Invalid(
+        return Err(CalendarError::Invalid(
             "recurrence interval must be positive".into(),
         ));
     }
     if recurrence.count == Some(0) {
-        return Err(MutationError::Invalid(
+        return Err(CalendarError::Invalid(
             "recurrence count must be positive".into(),
         ));
     }
     if recurrence.count.is_some() && recurrence.until.is_some() {
-        return Err(MutationError::Invalid(
+        return Err(CalendarError::Invalid(
             "recurrence COUNT and UNTIL cannot be combined".into(),
         ));
     }
-    if !recurrence.weekdays.is_empty() && recurrence.frequency != "WEEKLY" {
-        return Err(MutationError::Invalid(
+    if !recurrence.weekdays.is_empty() && recurrence.frequency != super::Frequency::Weekly {
+        return Err(CalendarError::Invalid(
             "weekdays are only supported for weekly recurrence".into(),
         ));
     }
-    if recurrence
-        .weekdays
-        .iter()
-        .any(|day| !matches!(day.as_str(), "MO" | "TU" | "WE" | "TH" | "FR" | "SA" | "SU"))
-    {
-        return Err(MutationError::Invalid(
-            "weekdays must be MO,TU,WE,TH,FR,SA,SU".into(),
-        ));
-    }
-    let mut parts = vec![format!("FREQ={}", recurrence.frequency)];
+    let mut parts = vec![format!("FREQ={}", recurrence.frequency.as_ical())];
     if let Some(interval) = recurrence.interval.filter(|interval| *interval != 1) {
         parts.push(format!("INTERVAL={interval}"));
     }
     if !recurrence.weekdays.is_empty() {
-        parts.push(format!("BYDAY={}", recurrence.weekdays.join(",")));
+        let days = recurrence
+            .weekdays
+            .iter()
+            .map(|day| day.as_ical())
+            .collect::<Vec<_>>();
+        parts.push(format!("BYDAY={}", days.join(",")));
     }
     if let Some(count) = recurrence.count {
         parts.push(format!("COUNT={count}"));
     }
     if let Some(until) = &recurrence.until {
-        let compact_date = until.replace('-', "");
-        if !valid_until_date(&compact_date) {
-            return Err(MutationError::Invalid(
-                "--until must be a valid YYYY-MM-DD date".into(),
-            ));
-        }
+        let invalid = || CalendarError::InvalidUntilDate(until.clone());
+        let date: Date = until.parse().map_err(|_| invalid())?;
+        let day = date.to_jiff().ok_or_else(invalid)?;
         let compact = if all_day {
-            compact_date
+            IcalTime::Date(day).to_value()
         } else {
-            let timezone_id = timezone_id.ok_or_else(|| {
-                MutationError::Invalid("timed recurrence requires a timezone for --until".into())
-            })?;
-            let local_end = format!("{until}T23:59:59")
-                .parse::<DateTime>()
-                .map_err(|error| {
-                    MutationError::Invalid(format!("invalid --until date: {error}"))
-                })?;
-            let timestamp = local_end
+            let timezone_id = timezone_id.ok_or(CalendarError::TimezoneRequiredForUntil)?;
+            let instant = day
+                .at(23, 59, 59, 0)
                 .in_tz(timezone_id)
-                .map_err(|error| MutationError::Invalid(format!("invalid --until date: {error}")))?
+                .map_err(|error| CalendarError::InvalidUntilDate(error.to_string()))?
                 .timestamp();
-            compact_utc(&timestamp.to_string())?
+            IcalTime::Utc(instant).to_value()
         };
         parts.push(format!("UNTIL={compact}"));
     }
     Ok(parts.join(";"))
 }
 
-pub(super) fn alarm_lines(offset: u32) -> Result<Vec<String>, MutationError> {
+pub(super) fn alarm_lines(offset: u32) -> Result<Vec<String>, CalendarError> {
     if offset == 0 {
-        return Err(MutationError::Invalid(
+        return Err(CalendarError::Invalid(
             "reminder offsets must be greater than zero".into(),
         ));
     }
@@ -238,15 +101,6 @@ pub(super) fn alarm_lines(offset: u32) -> Result<Vec<String>, MutationError> {
         format!("TRIGGER:-{trigger}"),
         "END:VALARM".into(),
     ])
-}
-
-fn valid_until_date(value: &str) -> bool {
-    if value.len() != 8 || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return false;
-    }
-    format!("{}-{}-{}", &value[..4], &value[4..6], &value[6..8])
-        .parse::<Date>()
-        .is_ok()
 }
 
 fn format_duration(seconds: u32) -> String {

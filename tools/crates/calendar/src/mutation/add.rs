@@ -1,20 +1,34 @@
-use super::*;
-use jiff::{Timestamp, tz::TimeZone};
+use std::{fs, io, path::Path};
+
+use ical::tree::cst::IcalCst;
+use jiff::Timestamp;
+
+use super::{
+    EventDraft, MutationResult, RootLock,
+    cst::mutation_event,
+    ensure_timezone, ensure_uid_unused,
+    format::{alarm_lines, escape_text, fold_line, recurrence_rule},
+    parse_calendar, parse_document, save, validate_calendar, validate_uid,
+};
+use crate::{
+    CalendarError,
+    calendars::calendar_path,
+    ical_time::{IcalTime, Length, Shape, parse_input, system_zone},
+    source::collect_direct_ics_files,
+};
 
 pub fn add_event(
     root: &Path,
     calendar_id: &str,
     draft: &EventDraft,
-) -> Result<MutationResult, MutationError> {
+) -> Result<MutationResult, CalendarError> {
     let _lock = RootLock::acquire(root)?;
     validate_uid(&draft.uid)?;
     if draft.summary.trim().is_empty() {
-        return Err(MutationError::Invalid("--title must not be empty".into()));
+        return Err(CalendarError::EmptyTitle);
     }
     if draft.no_reminder && draft.reminders.is_some() {
-        return Err(MutationError::Invalid(
-            "--no-reminder cannot be combined with configured reminders".into(),
-        ));
+        return Err(CalendarError::ConflictingReminderOptions);
     }
     ensure_uid_unused(root, &draft.uid)?;
 
@@ -35,7 +49,7 @@ pub fn add_event(
             let mut calendar = IcalCst::v2();
             calendar
                 .push_raw("PRODID:-//Lumen//Lumen Calendar//EN")
-                .map_err(|error| MutationError::Invalid(error.to_string()))?;
+                .map_err(|error| CalendarError::Invalid(error.to_string()))?;
             calendar
         }
     };
@@ -60,50 +74,34 @@ pub fn add_event(
 
 fn make_event(
     draft: &EventDraft,
-) -> Result<(IcalCst<'static>, Option<(String, i64)>), MutationError> {
-    let mut lines = vec!["BEGIN:VEVENT".to_owned()];
-    let stamp = Timestamp::now().to_string();
-    lines.push(format!("UID:{}", draft.uid));
-    lines.push(format!("DTSTAMP:{}", compact_utc(&stamp)?));
-    let timezone = if draft.all_day {
-        let start = parse_date(&draft.start)?;
-        let end = parse_date(&draft.end)?;
-        if start >= end {
-            return Err(MutationError::Invalid(
-                "all-day --end must be later than --start (exclusive end date)".into(),
-            ));
-        }
-        lines.push(format!(
-            "DTSTART;VALUE=DATE:{}",
-            compact_date(&draft.start)?
-        ));
-        lines.push(format!("DTEND;VALUE=DATE:{}", compact_date(&draft.end)?));
-        None
+) -> Result<(IcalCst<'static>, Option<(String, i64)>), CalendarError> {
+    let (start, end, zone) = if draft.all_day {
+        let start = parse_input(&draft.start, &Shape::Date)?;
+        let end = parse_input(&draft.end, &Shape::Date)?;
+        (start, end, None)
     } else {
-        let system_zone = TimeZone::try_system().map_err(|error| {
-            MutationError::Invalid(format!("system timezone unavailable: {error}"))
-        })?;
-        let timezone_id = system_zone
-            .iana_name()
-            .ok_or_else(|| MutationError::Invalid("system timezone has no IANA identifier".into()))?
-            .to_owned();
-        let start = parse_datetime(&draft.start)?;
-        let end = parse_datetime(&draft.end)?;
-        let start_zoned = start
-            .in_tz(&timezone_id)
-            .map_err(|error| MutationError::Invalid(format!("invalid start time: {error}")))?;
-        let end_zoned = end
-            .in_tz(&timezone_id)
-            .map_err(|error| MutationError::Invalid(format!("invalid end time: {error}")))?;
-        if end_zoned.timestamp() <= start_zoned.timestamp() {
-            return Err(MutationError::Invalid("--end must be after --start".into()));
-        }
-        let start_value = compact_datetime(&start.to_string())?;
-        let end_value = compact_datetime(&end.to_string())?;
-        lines.push(format!("DTSTART;TZID={timezone_id}:{start_value}"));
-        lines.push(format!("DTEND;TZID={timezone_id}:{end_value}"));
-        Some((timezone_id, start_zoned.timestamp().as_second()))
+        let zone = system_zone()?;
+        let shape = Shape::Zoned(zone.clone());
+        (
+            parse_input(&draft.start, &shape)?,
+            parse_input(&draft.end, &shape)?,
+            Some(zone),
+        )
     };
+    match start.length_to(&end)? {
+        Length::Days(days) if days <= 0 => return Err(CalendarError::AllDayEndBeforeStart),
+        Length::Seconds(seconds) if seconds <= 0 => return Err(CalendarError::EndBeforeStart),
+        _ => {}
+    }
+
+    let mut lines = vec!["BEGIN:VEVENT".to_owned()];
+    lines.push(format!("UID:{}", draft.uid));
+    lines.push(format!(
+        "DTSTAMP:{}",
+        IcalTime::Utc(Timestamp::now()).to_value()
+    ));
+    lines.push(time_line("DTSTART", &start));
+    lines.push(time_line("DTEND", &end));
     lines.push(format!("SUMMARY:{}", escape_text(&draft.summary)));
     if let Some(description) = &draft.description {
         lines.push(format!("DESCRIPTION:{}", escape_text(description)));
@@ -112,13 +110,7 @@ fn make_event(
         lines.push(format!("LOCATION:{}", escape_text(location)));
     }
     if let Some(recurrence) = &draft.recurrence {
-        let rule = recurrence_rule(
-            recurrence,
-            draft.all_day,
-            timezone
-                .as_ref()
-                .map(|(timezone_id, _)| timezone_id.as_str()),
-        )?;
+        let rule = recurrence_rule(recurrence, draft.all_day, zone.as_deref())?;
         lines.push(format!("RRULE:{rule}"));
     }
     for offset in draft.reminders.as_deref().unwrap_or_default() {
@@ -130,5 +122,18 @@ fn make_event(
     lines.push("END:VEVENT".into());
     let text = lines.iter().map(|line| fold_line(line)).collect::<String>();
     let component = parse_document(text.as_bytes(), "event")?.into_static();
+    let timezone = match zone {
+        Some(zone) => Some((zone, start.instant()?.as_second())),
+        None => None,
+    };
     Ok((component, timezone))
+}
+
+/// One DTSTART or DTEND content line, with the parameters its shape needs.
+fn time_line(name: &str, time: &IcalTime) -> String {
+    match time {
+        IcalTime::Date(_) => format!("{name};VALUE=DATE:{}", time.to_value()),
+        IcalTime::Zoned(_, zone) => format!("{name};TZID={zone}:{}", time.to_value()),
+        IcalTime::Floating(_) | IcalTime::Utc(_) => format!("{name}:{}", time.to_value()),
+    }
 }
