@@ -4,11 +4,19 @@ use super::{Workspace, event_ref, no_selection};
 use crate::{
     EditorAction,
     actions::{ActionError, CalendarAction, EventEdit, EventValues},
-    draft::{self, DraftRules, EventDraft, InitialDraft, validate},
+    draft::{self, DraftError, DraftRules, EventDraft, InitialDraft, validate},
     model::Occurrence,
 };
 
 impl Workspace {
+    pub fn validate_draft(
+        &self,
+        draft: &EventDraft,
+        scope: Option<RecurrenceScope>,
+    ) -> Result<(), DraftError> {
+        validate(draft, &self.draft_rules(scope)).map(|_| ())
+    }
+
     pub fn initial_draft(&self) -> InitialDraft {
         match (self.state.editor, self.selected_event()) {
             (EditorAction::Edit | EditorAction::Move, Some(event)) => {

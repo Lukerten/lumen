@@ -264,10 +264,9 @@ fn validate_draft(
     draft: &EventDraft,
     scope: Option<RecurrenceScope>,
 ) -> ValidationUi {
-    let rules = workspace.draft_rules(scope);
     let end_time_invalid = draft::end_time_not_after_start(draft);
-    match draft::validate(draft, &rules) {
-        Ok(_) => ValidationUi {
+    match workspace.validate_draft(draft, scope) {
+        Ok(()) => ValidationUi {
             end_time_invalid,
             ..ValidationUi::default()
         },
