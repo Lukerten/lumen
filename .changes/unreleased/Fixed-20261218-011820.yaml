@@ -1,0 +1,3 @@
+kind: Fixed
+body: Make the filesystem watcher drop queued paths on error, since consumers rescan everything.
+time: 2026-12-18T01:18:20.428946912+01:00

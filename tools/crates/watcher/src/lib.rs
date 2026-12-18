@@ -16,6 +16,8 @@ use notify::{
 #[derive(Debug)]
 pub enum Change {
     Changed(Vec<PathBuf>),
+    /// Events may have been lost: consumers must rescan every watched path.
+    /// Paths queued before the error are dropped because the rescan covers them.
     Error(notify::Error),
 }
 
@@ -97,11 +99,20 @@ impl FileWatcher {
     }
 
     fn take_change(&self) -> Change {
-        let mut pending = self.pending.lock().expect("watch error lock poisoned");
-        if let Some(error) = pending.error.take() {
-            return Change::Error(error);
+        self.pending
+            .lock()
+            .expect("watch error lock poisoned")
+            .take_change()
+    }
+}
+
+impl Pending {
+    fn take_change(&mut self) -> Change {
+        let paths = std::mem::take(&mut self.paths);
+        match self.error.take() {
+            Some(error) => Change::Error(error),
+            None => Change::Changed(paths.into_iter().collect()),
         }
-        Change::Changed(std::mem::take(&mut pending.paths).into_iter().collect())
     }
 }
 
@@ -117,7 +128,18 @@ mod tests {
         time::{Duration, SystemTime, UNIX_EPOCH},
     };
 
-    use super::{Change, FileWatcher, WatchPath};
+    use super::{Change, FileWatcher, Pending, WatchPath};
+
+    #[test]
+    fn an_error_supersedes_and_clears_queued_paths() {
+        let mut pending = Pending::default();
+        pending.paths.insert(PathBuf::from("/queued.ics"));
+        pending.error = Some(notify::Error::generic("lost events"));
+
+        assert!(matches!(pending.take_change(), Change::Error(_)));
+        assert!(pending.paths.is_empty());
+        assert!(matches!(pending.take_change(), Change::Changed(paths) if paths.is_empty()));
+    }
 
     #[test]
     fn reads_do_not_trigger_a_refresh() {
