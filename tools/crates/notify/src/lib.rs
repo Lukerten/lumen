@@ -1,9 +1,11 @@
+mod config;
 mod deadline;
 mod event;
 mod input;
 mod model;
 mod state;
 
+pub use config::{NotificationConfig, notification_config_path};
 pub use deadline::Deadline;
 pub use event::NotificationEvent;
 pub use input::{
