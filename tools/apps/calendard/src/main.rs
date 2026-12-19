@@ -2,6 +2,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -10,6 +11,28 @@ use watcher::{Change, FileWatcher, WatchPath};
 
 const DAY: i64 = 86_400;
 const RELOAD_RETRY: Duration = Duration::from_secs(30);
+static VERBOSE: AtomicBool = AtomicBool::new(false);
+
+fn verbose_log(message: std::fmt::Arguments<'_>) {
+    if VERBOSE.load(Ordering::Relaxed) {
+        eprintln!("calendard: {message}");
+    }
+}
+
+fn parse_verbose_flag(args: impl IntoIterator<Item = String>) -> Result<bool, String> {
+    let mut verbose = false;
+    for arg in args {
+        match arg.as_str() {
+            "--verbose" | "-v" => verbose = true,
+            _ => {
+                return Err(format!(
+                    "unknown argument: {arg}\nusage: calendard [--verbose]"
+                ));
+            }
+        }
+    }
+    Ok(verbose)
+}
 
 struct Notifier {
     connection: zbus::blocking::Connection,
@@ -48,6 +71,9 @@ impl Notifier {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let verbose = parse_verbose_flag(std::env::args().skip(1)).map_err(std::io::Error::other)?;
+    VERBOSE.store(verbose, Ordering::Relaxed);
+    verbose_log(format_args!("starting"));
     let notifier = Notifier::connect()?;
     let CalendarPaths {
         root,
@@ -179,8 +205,13 @@ impl Schedule {
     }
 
     fn reload(&mut self, root: &Path, settings: &Path, from: i64) {
+        verbose_log(format_args!("reloading calendars from {}", root.display()));
         match ReminderSchedule::load(root, settings, from) {
             Ok((schedule, warnings)) => {
+                verbose_log(format_args!(
+                    "loaded calendar schedule through {}",
+                    schedule.until()
+                ));
                 for warning in warnings {
                     eprintln!("calendard: warning: {warning}");
                 }
@@ -201,6 +232,7 @@ impl Schedule {
 
     fn apply_changes(&mut self, paths: BTreeSet<PathBuf>, root: &Path, settings: &Path, from: i64) {
         if let Some(current) = &mut self.current {
+            verbose_log(format_args!("applying {} changed path(s)", paths.len()));
             let (stale, warnings) = current.apply_changes(paths, root, settings, from);
             for warning in warnings {
                 eprintln!("calendard: warning: {warning}");
@@ -265,8 +297,16 @@ fn now_seconds() -> Result<i64, std::time::SystemTimeError> {
 
 #[cfg(test)]
 mod tests {
-    use super::record_delivery;
+    use super::{parse_verbose_flag, record_delivery};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn verbose_flag_is_optional_and_rejects_unknown_arguments() {
+        assert!(!parse_verbose_flag(Vec::<String>::new()).unwrap());
+        assert!(parse_verbose_flag(["--verbose".to_owned()]).unwrap());
+        assert!(parse_verbose_flag(["-v".to_owned()]).unwrap());
+        assert!(parse_verbose_flag(["--unexpected".to_owned()]).is_err());
+    }
 
     #[test]
     fn failed_notification_is_not_marked_delivered_and_can_retry() {
