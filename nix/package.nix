@@ -4,8 +4,8 @@
   ...
 }: let
   inherit (pkgs) lib makeWrapper symlinkJoin;
-  inherit (perSystem.self) calendard calendarctl calendar lumen;
-  tools = [calendard calendarctl calendar];
+  inherit (perSystem.self) calendard calendarctl calendar notifyctl notifyd lumen;
+  tools = [calendard calendarctl calendar notifyctl notifyd];
 in
   symlinkJoin {
     pname = "lumen-wrapped";
@@ -21,7 +21,7 @@ in
     '';
 
     meta = {
-      description = "Lumen: a Quickshell status bar with its calendar services";
+      description = "Lumen: a Quickshell status bar and user services";
       mainProgram = "lumen";
       platforms = lib.platforms.linux;
     };

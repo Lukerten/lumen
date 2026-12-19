@@ -12,6 +12,8 @@ with lib; let
     calendard = pkgs.callPackage ../../../packages/calendard.nix {};
     calendarctl = pkgs.callPackage ../../../packages/calendarctl.nix {};
     calendar = pkgs.callPackage ../../../packages/calendar.nix {};
+    notifyd = pkgs.callPackage ../../../packages/notifyd.nix {};
+    notifyctl = pkgs.callPackage ../../../packages/notifyctl.nix {};
   };
   inherit ((import ../../../lib {inherit lib;})) pruneConfig;
 in {
@@ -68,12 +70,29 @@ in {
     systemd.user.services.calendard = mkIf cfg.config.services.calendar.enable {
       Unit = {
         Description = "Lumen calendar reminders";
-        PartOf = ["graphical-session.target"];
-        After = ["graphical-session.target"];
+        BindsTo = ["lumen.service"];
+        PartOf = ["graphical-session.target" "lumen.service"];
+        After = ["graphical-session.target" "lumen.service"];
         X-Restart-Triggers = [config.xdg.configFile."lumen/config.yaml".source];
       };
       Service = {
         ExecStart = getExe' cfg.package "calendard";
+        Environment = ["XDG_RUNTIME_DIR=%t" "DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus"];
+        Restart = "on-failure";
+        RestartSec = "5s";
+      };
+      Install.WantedBy = ["graphical-session.target"];
+    };
+
+    systemd.user.services.notifyd = mkIf cfg.config.services.notify.enable {
+      Unit = {
+        Description = "Lumen notification service";
+        BindsTo = ["lumen.service"];
+        PartOf = ["graphical-session.target" "lumen.service"];
+        After = ["graphical-session.target" "lumen.service"];
+      };
+      Service = {
+        ExecStart = getExe' cfg.package "notifyd";
         Environment = ["XDG_RUNTIME_DIR=%t" "DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus"];
         Restart = "on-failure";
         RestartSec = "5s";
