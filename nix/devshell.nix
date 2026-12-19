@@ -34,9 +34,11 @@ in
         rust.rustfmt
         rust.clippy
         pkgs.pkg-config
+        pkgs.dbus
         pkgs.changie
       ]
       ++ hooks.enabledPackages;
-    buildInputs = [pkgs.fontconfig pkgs.freetype pkgs.libxkbcommon pkgs.libxcb];
+    buildInputs = [pkgs.dbus pkgs.fontconfig pkgs.freetype pkgs.libxkbcommon pkgs.libxcb];
+    DBUS_SESSION_CONFIG = "${pkgs.dbus}/share/dbus-1/session.conf";
     LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath calendarRuntimeLibraries;
   }
