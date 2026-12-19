@@ -95,12 +95,6 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         server_service.clone(),
         server_service.subscribe(),
     ));
-    let owner_changes = owners::subscribe_to_owner_changes(&server).await.unwrap();
-    tokio::spawn(owners::remove_disconnected_senders(
-        server.clone(),
-        server_service.clone(),
-        owner_changes,
-    ));
     server
         .request_name("org.freedesktop.Notifications")
         .await
@@ -131,7 +125,7 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         proxy.call("GetServerInformation", &()).await.unwrap();
     assert_eq!(info.0, "Lumen notifyd");
     let capabilities: Vec<String> = proxy.call("GetCapabilities", &()).await.unwrap();
-    assert!(!capabilities.contains(&"actions".to_owned()));
+    assert!(capabilities.contains(&"actions".to_owned()));
 
     let mut closed = proxy.receive_signal("NotificationClosed").await.unwrap();
     let actions = vec!["open".to_owned(), "Open".to_owned()];
@@ -173,7 +167,10 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
     let ready_snapshot = ready_snapshot["notifications"].as_array().unwrap();
     assert_eq!(ready_snapshot[0]["id"], held_id);
     assert_eq!(ready_snapshot[0]["lifecycle"], "ready");
-    let _: () = control.call("Presented", &(held_id,)).await.unwrap();
+    let _: () = control
+        .call("Presented", &(held_id, 5_000u32))
+        .await
+        .unwrap();
     let presented_snapshot: String = control.call("GetSnapshot", &()).await.unwrap();
     let presented_snapshot: serde_json::Value = serde_json::from_str(&presented_snapshot).unwrap();
     assert_eq!(
@@ -215,7 +212,7 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         "open"
     );
     let mut action_invoked = proxy.receive_signal("ActionInvoked").await.unwrap();
-    let _: () = control.call("Presented", &(id,)).await.unwrap();
+    let _: () = control.call("Presented", &(id, 5_000u32)).await.unwrap();
     let _: () = control.call("InvokeAction", &(id, "open")).await.unwrap();
     let action_signal = tokio::time::timeout(Duration::from_secs(2), action_invoked.next())
         .await
@@ -224,6 +221,57 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
     assert_eq!(
         action_signal.body().deserialize::<(u32, String)>().unwrap(),
         (id, "open".to_owned())
+    );
+    let action_closed = tokio::time::timeout(Duration::from_secs(2), closed.next())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        action_closed.body().deserialize::<(u32, u32)>().unwrap(),
+        (id, notify::CloseReason::Dismissed as u32)
+    );
+    assert!(server_service.notification(id).is_none());
+
+    let resident_hints =
+        HashMap::<String, OwnedValue>::from([("resident".into(), OwnedValue::from(true))]);
+    let resident_args = (
+        "test",
+        0u32,
+        "",
+        "resident",
+        "keep after action",
+        actions.as_slice(),
+        &resident_hints,
+        0i32,
+    );
+    let resident_id: u32 = proxy.call("Notify", &resident_args).await.unwrap();
+    let mut resident_action_invoked = proxy.receive_signal("ActionInvoked").await.unwrap();
+    let _: () = control
+        .call("Presented", &(resident_id, 5_000u32))
+        .await
+        .unwrap();
+    let _: () = control
+        .call("InvokeAction", &(resident_id, "open"))
+        .await
+        .unwrap();
+    let resident_action_signal =
+        tokio::time::timeout(Duration::from_secs(2), resident_action_invoked.next())
+            .await
+            .unwrap()
+            .unwrap();
+    assert_eq!(
+        resident_action_signal
+            .body()
+            .deserialize::<(u32, String)>()
+            .unwrap(),
+        (resident_id, "open".to_owned())
+    );
+    assert!(server_service.notification(resident_id).is_some());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), closed.next())
+            .await
+            .is_err(),
+        "resident notifications must remain after action invocation"
     );
 
     let odd_actions = vec!["missing-label".to_owned()];
@@ -482,12 +530,13 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
     assert!(server_service.notification(primary_id).is_some());
     drop(disconnected_proxy);
     drop(disconnected);
-    let owner_closed_signal = tokio::time::timeout(Duration::from_secs(2), closed.next())
-        .await
-        .unwrap()
-        .unwrap();
-    let owner_closed: (u32, u32) = owner_closed_signal.body().deserialize().unwrap();
-    assert_eq!(owner_closed, (owned_id, 4));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), closed.next())
+            .await
+            .is_err(),
+        "disconnecting the notification sender must not close its notification"
+    );
+    assert!(server_service.notification(owned_id).is_some());
     assert!(server_service.notification(primary_id).is_some());
 
     let timeout_args = (
@@ -501,7 +550,10 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         30i32,
     );
     let timed_id: u32 = proxy.call("Notify", &timeout_args).await.unwrap();
-    let _: () = control.call("Presented", &(timed_id,)).await.unwrap();
+    let _: () = control
+        .call("Presented", &(timed_id, 5_000u32))
+        .await
+        .unwrap();
     let timed_closed = tokio::time::timeout(Duration::from_secs(2), closed.next())
         .await
         .unwrap()

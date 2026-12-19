@@ -33,8 +33,8 @@ impl RuntimeControl {
         self.service.set_zen(enabled)
     }
 
-    fn presented(&self, id: u32) -> fdo::Result<()> {
-        let Some(deadline) = self.service.present(id)? else {
+    fn presented(&self, id: u32, default_timeout_ms: u32) -> fdo::Result<()> {
+        let Some(deadline) = self.service.present(id, default_timeout_ms)? else {
             return Ok(());
         };
         let service = self.service.clone();
@@ -72,15 +72,17 @@ impl RuntimeControl {
     }
 
     async fn invoke_action(&self, id: u32, key: String) -> fdo::Result<()> {
-        if self.service.invoke_action(id, &key)? {
-            self.service
-                .emit_action_invoked(&self.connection, id, &key)
-                .await
-                .map_err(|error| fdo::Error::Failed(error.to_string()))?;
-        } else {
+        let Some(resident) = self.service.invoke_action(id, &key)? else {
             return Err(fdo::Error::InvalidArgs(format!(
                 "unknown action {key:?} for notification {id}"
             )));
+        };
+        self.service
+            .emit_action_invoked(&self.connection, id, &key)
+            .await
+            .map_err(|error| fdo::Error::Failed(error.to_string()))?;
+        if !resident {
+            self.dismiss(id).await?;
         }
         Ok(())
     }

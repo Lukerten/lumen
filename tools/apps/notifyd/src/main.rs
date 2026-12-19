@@ -1,5 +1,4 @@
 mod control;
-mod owners;
 mod service;
 
 use control::RuntimeControl;
@@ -58,12 +57,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         connection.clone(),
         service.clone(),
         service.subscribe(),
-    ));
-    let owner_changes = owners::subscribe_to_owner_changes(&connection).await?;
-    tokio::spawn(owners::remove_disconnected_senders(
-        connection.clone(),
-        service.clone(),
-        owner_changes,
     ));
     connection
         .request_name("org.freedesktop.Notifications")

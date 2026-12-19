@@ -77,7 +77,11 @@ impl Notifications {
         Ok(())
     }
 
-    pub fn present(&self, id: u32) -> fdo::Result<Option<notify::Deadline>> {
+    pub fn present(
+        &self,
+        id: u32,
+        default_timeout_ms: u32,
+    ) -> fdo::Result<Option<notify::Deadline>> {
         let mut store = self.lock()?;
         if store
             .get(id)
@@ -86,7 +90,7 @@ impl Notifications {
             return Ok(None);
         }
         let (deadline, _) = store
-            .presented(id, Instant::now())
+            .presented(id, Instant::now(), default_timeout_ms)
             .ok_or_else(|| fdo::Error::InvalidArgs(format!("notification {id} is not ready")))?;
         drop(store);
         self.publish_change();
@@ -112,8 +116,8 @@ impl Notifications {
         Ok(removed)
     }
 
-    pub fn invoke_action(&self, id: u32, key: &str) -> fdo::Result<bool> {
-        Ok(self.lock()?.can_invoke_action(id, key))
+    pub fn invoke_action(&self, id: u32, key: &str) -> fdo::Result<Option<bool>> {
+        Ok(self.lock()?.invoke_action(id, key))
     }
 
     pub async fn emit_closed(
@@ -184,6 +188,7 @@ impl Notifications {
             .collect();
         let urgency = parse_urgency(&hints)?;
         validate_boolean_hints(&hints)?;
+        let resident = parse_boolean_hint(&hints, "resident")?;
         let activation_token = parse_string_hint(&hints, "activation-token")?;
         let image = parse_image_hint(&mut hints)?;
         let normalized_hints = parse_string_hints(&hints)?;
@@ -205,6 +210,7 @@ impl Notifications {
                     body,
                     actions,
                     urgency,
+                    resident,
                     expire_timeout,
                     image,
                     hints: normalized_hints,
@@ -240,7 +246,7 @@ impl Notifications {
     }
 
     fn get_capabilities(&self) -> Vec<String> {
-        vec!["body".into(), "body-markup".into()]
+        vec!["actions".into(), "body".into(), "body-markup".into()]
     }
     fn get_server_information(&self) -> (String, String, String, String) {
         (
@@ -284,6 +290,16 @@ fn parse_string_hint(
                 .map_err(|_| invalid_hint(&format!("{name} must be a string")))
         })
         .transpose()
+}
+
+fn parse_boolean_hint(hints: &HashMap<String, OwnedValue>, name: &str) -> fdo::Result<bool> {
+    hints
+        .get(name)
+        .map(|value| {
+            bool::try_from(value).map_err(|_| invalid_hint(&format!("{name} must be a boolean")))
+        })
+        .transpose()
+        .map(|value| value.unwrap_or(false))
 }
 
 fn parse_string_hints(
@@ -381,33 +397,6 @@ impl Notifications {
         self.store
             .lock()
             .map_err(|_| fdo::Error::Failed("notification state unavailable".into()))
-    }
-    pub async fn close_sender(
-        &self,
-        connection: &zbus::Connection,
-        sender: &str,
-    ) -> zbus::Result<()> {
-        let removed = self
-            .store
-            .lock()
-            .map_err(|_| fdo::Error::Failed("notification state unavailable".into()))?
-            .close_sender(sender);
-        if !removed.is_empty() {
-            self.publish_change();
-        }
-        let interface = connection
-            .object_server()
-            .interface::<_, Self>(OBJECT_PATH)
-            .await?;
-        let emitter = interface.signal_emitter();
-        for (item, event) in removed {
-            crate::verbose_log(format_args!(
-                "notification closed id={} sender={sender} reason={event:?}",
-                item.id
-            ));
-            Self::notification_closed(emitter, item.id, close_event_reason(&event)).await?;
-        }
-        Ok(())
     }
 }
 

@@ -25,7 +25,11 @@ enum Command {
     /// Stream JSON snapshots as notification state changes.
     Watch,
     /// Acknowledge that a notification is now being presented.
-    Presented { id: u32 },
+    Presented {
+        id: u32,
+        #[arg(long, default_value_t = 5000)]
+        default_timeout_ms: u32,
+    },
     /// Dismiss a notification from the UI.
     Dismiss { id: u32 },
     /// Invoke an action on a notification.
@@ -75,8 +79,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!("{snapshot}");
             }
         }
-        Command::Presented { id } => {
-            let _: () = proxy.call("Presented", &(id,)).await?;
+        Command::Presented {
+            id,
+            default_timeout_ms,
+        } => {
+            let _: () = proxy.call("Presented", &(id, default_timeout_ms)).await?;
         }
         Command::Dismiss { id } => {
             let _: () = proxy.call("Dismiss", &(id,)).await?;
@@ -116,6 +123,34 @@ mod tests {
                 .command,
             Command::Zen {
                 mode: ZenCommand::Disable
+            }
+        ));
+    }
+
+    #[test]
+    fn presented_accepts_a_configured_default_timeout() {
+        assert!(matches!(
+            Args::try_parse_from(["notifyctl", "presented", "7"])
+                .unwrap()
+                .command,
+            Command::Presented {
+                id: 7,
+                default_timeout_ms: 5000
+            }
+        ));
+        assert!(matches!(
+            Args::try_parse_from([
+                "notifyctl",
+                "presented",
+                "7",
+                "--default-timeout-ms",
+                "9000"
+            ])
+            .unwrap()
+            .command,
+            Command::Presented {
+                id: 7,
+                default_timeout_ms: 9000
             }
         ));
     }
