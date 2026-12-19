@@ -2,9 +2,11 @@ use std::{
     collections::{BTreeMap, HashMap},
     path::PathBuf,
     sync::{Arc, Mutex},
+    time::Instant,
 };
 
 use notify::{Action, CloseReason, NotificationInput, NotificationStore, Urgency, validate_image};
+use tokio::sync::broadcast;
 use zbus::{fdo, interface, message::Header, object_server::SignalEmitter, zvariant::OwnedValue};
 
 pub const OBJECT_PATH: &str = "/org/freedesktop/Notifications";
@@ -14,6 +16,7 @@ const MAX_HINT_COUNT: usize = 64;
 pub struct Notifications {
     store: Arc<Mutex<NotificationStore>>,
     config_path: PathBuf,
+    changed: broadcast::Sender<()>,
 }
 
 impl Notifications {
@@ -21,9 +24,11 @@ impl Notifications {
         let config = notify::NotificationConfig::load(&config_path)?;
         let mut store = NotificationStore::default();
         store.set_zen(config.zen());
+        let (changed, _) = broadcast::channel(32);
         Ok(Self {
             store: Arc::new(Mutex::new(store)),
             config_path,
+            changed,
         })
     }
 
@@ -34,6 +39,18 @@ impl Notifications {
 
     pub fn zen(&self) -> fdo::Result<bool> {
         Ok(self.lock()?.zen())
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<()> {
+        self.changed.subscribe()
+    }
+
+    pub fn snapshot_json(&self) -> fdo::Result<String> {
+        let notifications = serde_json::to_string(&self.lock()?.popup_snapshot())
+            .map_err(|error| fdo::Error::Failed(error.to_string()))?;
+        Ok(format!(
+            "{{\"type\":\"snapshot\",\"notifications\":{notifications}}}"
+        ))
     }
 
     pub fn set_zen(&self, zen: bool) -> fdo::Result<()> {
@@ -56,12 +73,85 @@ impl Notifications {
                 ready.len()
             ));
         }
+        self.publish_change();
         Ok(())
+    }
+
+    pub fn present(&self, id: u32) -> fdo::Result<Option<notify::Deadline>> {
+        let mut store = self.lock()?;
+        if store
+            .get(id)
+            .is_some_and(|notification| notification.lifecycle == notify::Lifecycle::Presented)
+        {
+            return Ok(None);
+        }
+        let (deadline, _) = store
+            .presented(id, Instant::now())
+            .ok_or_else(|| fdo::Error::InvalidArgs(format!("notification {id} is not ready")))?;
+        drop(store);
+        self.publish_change();
+        Ok(deadline)
+    }
+
+    pub fn expire(&self, id: u32, generation: u64) -> fdo::Result<bool> {
+        let removed = self
+            .lock()?
+            .expire(id, generation, Instant::now())
+            .is_some();
+        if removed {
+            self.publish_change();
+        }
+        Ok(removed)
+    }
+
+    pub fn dismiss(&self, id: u32) -> fdo::Result<bool> {
+        let removed = self.lock()?.close(id, CloseReason::Dismissed).is_some();
+        if removed {
+            self.publish_change();
+        }
+        Ok(removed)
+    }
+
+    pub fn invoke_action(&self, id: u32, key: &str) -> fdo::Result<bool> {
+        Ok(self.lock()?.can_invoke_action(id, key))
+    }
+
+    pub async fn emit_closed(
+        &self,
+        connection: &zbus::Connection,
+        id: u32,
+        reason: CloseReason,
+    ) -> zbus::Result<()> {
+        let interface = connection
+            .object_server()
+            .interface::<_, Self>(OBJECT_PATH)
+            .await?;
+        let emitter = interface.signal_emitter();
+        Self::notification_closed(&emitter, id, reason as u32).await
+    }
+
+    pub async fn emit_action_invoked(
+        &self,
+        connection: &zbus::Connection,
+        id: u32,
+        key: &str,
+    ) -> zbus::Result<()> {
+        let interface = connection
+            .object_server()
+            .interface::<_, Self>(OBJECT_PATH)
+            .await?;
+        let emitter = interface.signal_emitter();
+        Self::action_invoked(&emitter, id, key).await
+    }
+
+    fn publish_change(&self) {
+        let _ = self.changed.send(());
     }
 }
 
 #[interface(name = "org.freedesktop.Notifications")]
 impl Notifications {
+    #[allow(clippy::too_many_arguments)]
     async fn notify(
         &self,
         app_name: String,
@@ -79,16 +169,17 @@ impl Notifications {
                 "too many notification hints".into(),
             ));
         }
-        if actions.len() % 2 != 0 {
+        if !actions.len().is_multiple_of(2) {
             return Err(fdo::Error::InvalidArgs(
                 "actions must contain key/label pairs".into(),
             ));
         }
-        let actions = actions
-            .chunks_exact(2)
-            .map(|p| Action {
-                key: p[0].clone(),
-                label: p[1].clone(),
+        let (action_pairs, _) = actions.as_chunks::<2>();
+        let actions = action_pairs
+            .iter()
+            .map(|[key, label]| Action {
+                key: key.clone(),
+                label: label.clone(),
             })
             .collect();
         let urgency = parse_urgency(&hints)?;
@@ -121,6 +212,7 @@ impl Notifications {
                 },
             )
             .map_err(|error| fdo::Error::InvalidArgs(error.to_string()))?;
+        self.publish_change();
         crate::verbose_log(format_args!(
             "notification {event:?} id={id} app={app_name_for_log:?} urgency={urgency_for_log:?}"
         ));
@@ -140,6 +232,7 @@ impl Notifications {
             self.lock()?
                 .close_for_sender(id, sender.as_str(), CloseReason::ClosedByCall);
         if let Some((_notification, event)) = transition {
+            self.publish_change();
             crate::verbose_log(format_args!("notification closed id={id} reason={event:?}"));
             Self::notification_closed(&emitter, id, close_event_reason(&event)).await?;
         }
@@ -299,6 +392,9 @@ impl Notifications {
             .lock()
             .map_err(|_| fdo::Error::Failed("notification state unavailable".into()))?
             .close_sender(sender);
+        if !removed.is_empty() {
+            self.publish_change();
+        }
         let interface = connection
             .object_server()
             .interface::<_, Self>(OBJECT_PATH)
@@ -309,7 +405,7 @@ impl Notifications {
                 "notification closed id={} sender={sender} reason={event:?}",
                 item.id
             ));
-            Self::notification_closed(&emitter, item.id, close_event_reason(&event)).await?;
+            Self::notification_closed(emitter, item.id, close_event_reason(&event)).await?;
         }
         Ok(())
     }

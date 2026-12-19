@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 notify = { path = "../../crates/notify" }
-tokio = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["sync", "time"] }
+serde_json.workspace = true
 zbus.workspace = true
 futures-util = "0.3"

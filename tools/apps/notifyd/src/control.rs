@@ -1,14 +1,21 @@
-use crate::service::Notifications;
-use zbus::{fdo, interface};
+use crate::service::{Notifications, OBJECT_PATH};
+use tokio::sync::broadcast;
+use zbus::{Connection, fdo, interface, object_server::SignalEmitter};
 
 #[derive(Clone)]
 pub struct RuntimeControl {
     service: Notifications,
+    connection: Connection,
+    runtime: tokio::runtime::Handle,
 }
 
 impl RuntimeControl {
-    pub fn new(service: Notifications) -> Self {
-        Self { service }
+    pub fn new(service: Notifications, connection: Connection) -> Self {
+        Self {
+            service,
+            connection,
+            runtime: tokio::runtime::Handle::current(),
+        }
     }
 }
 
@@ -18,7 +25,97 @@ impl RuntimeControl {
         self.service.zen()
     }
 
+    fn get_snapshot(&self) -> fdo::Result<String> {
+        self.service.snapshot_json()
+    }
+
     fn set_zen(&self, enabled: bool) -> fdo::Result<()> {
         self.service.set_zen(enabled)
+    }
+
+    fn presented(&self, id: u32) -> fdo::Result<()> {
+        let Some(deadline) = self.service.present(id)? else {
+            return Ok(());
+        };
+        let service = self.service.clone();
+        let connection = self.connection.clone();
+        self.runtime.spawn(async move {
+            tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.at)).await;
+            match service.expire(id, deadline.generation) {
+                Ok(true) => {
+                    if let Err(error) = service
+                        .emit_closed(&connection, id, notify::CloseReason::Expired)
+                        .await
+                    {
+                        crate::verbose_log(format_args!(
+                            "failed to emit expiry for notification {id}: {error}"
+                        ));
+                    }
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    crate::verbose_log(format_args!("failed to expire notification {id}: {error}"))
+                }
+            }
+        });
+        Ok(())
+    }
+
+    async fn dismiss(&self, id: u32) -> fdo::Result<()> {
+        if self.service.dismiss(id)? {
+            self.service
+                .emit_closed(&self.connection, id, notify::CloseReason::Dismissed)
+                .await
+                .map_err(|error| fdo::Error::Failed(error.to_string()))?;
+        }
+        Ok(())
+    }
+
+    async fn invoke_action(&self, id: u32, key: String) -> fdo::Result<()> {
+        if self.service.invoke_action(id, &key)? {
+            self.service
+                .emit_action_invoked(&self.connection, id, &key)
+                .await
+                .map_err(|error| fdo::Error::Failed(error.to_string()))?;
+        } else {
+            return Err(fdo::Error::InvalidArgs(format!(
+                "unknown action {key:?} for notification {id}"
+            )));
+        }
+        Ok(())
+    }
+
+    #[zbus(signal)]
+    async fn state_changed(emitter: &SignalEmitter<'_>, snapshot: &str) -> zbus::Result<()>;
+}
+
+pub async fn broadcast_state_changes(
+    connection: Connection,
+    service: Notifications,
+    mut changes: broadcast::Receiver<()>,
+) {
+    loop {
+        match changes.recv().await {
+            Ok(()) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+            Err(broadcast::error::RecvError::Closed) => return,
+        }
+
+        let Ok(snapshot) = service.snapshot_json() else {
+            continue;
+        };
+        let Ok(interface) = connection
+            .object_server()
+            .interface::<_, RuntimeControl>(OBJECT_PATH)
+            .await
+        else {
+            return;
+        };
+        let emitter = interface.signal_emitter();
+        if let Err(error) = RuntimeControl::state_changed(&emitter, &snapshot).await {
+            crate::verbose_log(format_args!(
+                "failed to broadcast notification state: {error}"
+            ));
+            return;
+        }
     }
 }

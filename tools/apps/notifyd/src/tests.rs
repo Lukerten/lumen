@@ -84,9 +84,17 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         .unwrap();
     server
         .object_server()
-        .at(OBJECT_PATH, RuntimeControl::new(server_service.clone()))
+        .at(
+            OBJECT_PATH,
+            RuntimeControl::new(server_service.clone(), server.clone()),
+        )
         .await
         .unwrap();
+    tokio::spawn(control::broadcast_state_changes(
+        server.clone(),
+        server_service.clone(),
+        server_service.subscribe(),
+    ));
     let owner_changes = owners::subscribe_to_owner_changes(&server).await.unwrap();
     tokio::spawn(owners::remove_disconnected_senders(
         server.clone(),
@@ -118,6 +126,7 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
     )
     .await
     .unwrap();
+    let mut state_changed = control.receive_signal("StateChanged").await.unwrap();
     let info: (String, String, String, String) =
         proxy.call("GetServerInformation", &()).await.unwrap();
     assert_eq!(info.0, "Lumen notifyd");
@@ -135,7 +144,7 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         "body",
         actions.as_slice(),
         &hints,
-        30i32,
+        0i32,
     );
     assert!(!control.call::<_, _, bool>("GetZen", &()).await.unwrap());
     let _: () = control.call("SetZen", &(true,)).await.unwrap();
@@ -146,11 +155,39 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         server_service.notification(held_id).unwrap().lifecycle,
         notify::Lifecycle::Held
     );
+    let held_snapshot: String = control.call("GetSnapshot", &()).await.unwrap();
+    assert!(
+        serde_json::from_str::<serde_json::Value>(&held_snapshot).unwrap()["notifications"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     let _: () = control.call("SetZen", &(false,)).await.unwrap();
     assert!(!control.call::<_, _, bool>("GetZen", &()).await.unwrap());
     assert_eq!(
         server_service.notification(held_id).unwrap().lifecycle,
         notify::Lifecycle::Ready
+    );
+    let ready_snapshot: String = control.call("GetSnapshot", &()).await.unwrap();
+    let ready_snapshot: serde_json::Value = serde_json::from_str(&ready_snapshot).unwrap();
+    let ready_snapshot = ready_snapshot["notifications"].as_array().unwrap();
+    assert_eq!(ready_snapshot[0]["id"], held_id);
+    assert_eq!(ready_snapshot[0]["lifecycle"], "ready");
+    let _: () = control.call("Presented", &(held_id,)).await.unwrap();
+    let presented_snapshot: String = control.call("GetSnapshot", &()).await.unwrap();
+    let presented_snapshot: serde_json::Value = serde_json::from_str(&presented_snapshot).unwrap();
+    assert_eq!(
+        presented_snapshot["notifications"][0]["lifecycle"],
+        "presented"
+    );
+    let update = tokio::time::timeout(Duration::from_secs(2), state_changed.next())
+        .await
+        .unwrap()
+        .unwrap();
+    let snapshot: String = update.body().deserialize().unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&snapshot).unwrap()["type"],
+        "snapshot"
     );
 
     let id: u32 = proxy.call("Notify", &args).await.unwrap();
@@ -162,7 +199,7 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         "body",
         actions.as_slice(),
         &hints,
-        30i32,
+        0i32,
     );
     let replacement_id: u32 = proxy.call("Notify", &replacement_args).await.unwrap();
     assert_eq!(replacement_id, id);
@@ -177,11 +214,16 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
             .key,
         "open"
     );
-    assert!(
-        control
-            .call::<_, _, bool>("Presented", &(id,))
-            .await
-            .is_err()
+    let mut action_invoked = proxy.receive_signal("ActionInvoked").await.unwrap();
+    let _: () = control.call("Presented", &(id,)).await.unwrap();
+    let _: () = control.call("InvokeAction", &(id, "open")).await.unwrap();
+    let action_signal = tokio::time::timeout(Duration::from_secs(2), action_invoked.next())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        action_signal.body().deserialize::<(u32, String)>().unwrap(),
+        (id, "open".to_owned())
     );
 
     let odd_actions = vec!["missing-label".to_owned()];
@@ -447,4 +489,48 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
     let owner_closed: (u32, u32) = owner_closed_signal.body().deserialize().unwrap();
     assert_eq!(owner_closed, (owned_id, 4));
     assert!(server_service.notification(primary_id).is_some());
+
+    let timeout_args = (
+        "timer",
+        0u32,
+        "",
+        "timeout",
+        "expire after presentation",
+        &[] as &[String],
+        &hints,
+        30i32,
+    );
+    let timed_id: u32 = proxy.call("Notify", &timeout_args).await.unwrap();
+    let _: () = control.call("Presented", &(timed_id,)).await.unwrap();
+    let timed_closed = tokio::time::timeout(Duration::from_secs(2), closed.next())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        timed_closed.body().deserialize::<(u32, u32)>().unwrap(),
+        (timed_id, 1)
+    );
+    assert!(server_service.notification(timed_id).is_none());
+
+    let dismiss_args = (
+        "ui",
+        0u32,
+        "",
+        "dismiss",
+        "dismiss through notifyctl",
+        &[] as &[String],
+        &hints,
+        0i32,
+    );
+    let dismiss_id: u32 = proxy.call("Notify", &dismiss_args).await.unwrap();
+    let _: () = control.call("Dismiss", &(dismiss_id,)).await.unwrap();
+    let dismissed = tokio::time::timeout(Duration::from_secs(2), closed.next())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        dismissed.body().deserialize::<(u32, u32)>().unwrap(),
+        (dismiss_id, 2)
+    );
+    assert!(server_service.notification(dismiss_id).is_none());
 }

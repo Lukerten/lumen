@@ -3627,6 +3627,7 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "notify 0.1.0",
+ "serde_json",
  "tokio",
  "zbus 5.19.0",
 ]

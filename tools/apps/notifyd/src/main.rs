@@ -49,8 +49,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     connection
         .object_server()
-        .at(OBJECT_PATH, RuntimeControl::new(service.clone()))
+        .at(
+            OBJECT_PATH,
+            RuntimeControl::new(service.clone(), connection.clone()),
+        )
         .await?;
+    tokio::spawn(control::broadcast_state_changes(
+        connection.clone(),
+        service.clone(),
+        service.subscribe(),
+    ));
     let owner_changes = owners::subscribe_to_owner_changes(&connection).await?;
     tokio::spawn(owners::remove_disconnected_senders(
         connection.clone(),
