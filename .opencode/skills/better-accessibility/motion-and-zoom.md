@@ -10,11 +10,11 @@ Wrap animations in `@media (prefers-reduced-motion: no-preference)`, so users wh
 
 Reduced motion targets vestibular triggers, not feedback.
 
-| Disable entirely | Keep |
-| --- | --- |
-| Parallax scrolling | Loading spinners and progress |
-| Autoplaying video, GIFs, looping decoration | Instant state changes (hover color, focus ring) |
-| Spinning, large-scale movement across the screen | Brief functional feedback (button press) |
+| Disable entirely                                 | Keep                                            |
+| ------------------------------------------------ | ----------------------------------------------- |
+| Parallax scrolling                               | Loading spinners and progress                   |
+| Autoplaying video, GIFs, looping decoration      | Instant state changes (hover color, focus ring) |
+| Spinning, large-scale movement across the screen | Brief functional feedback (button press)        |
 
 Slide, scale and zoom transitions and smooth scrolling run only without the preference. Auto-rotating carousels start paused under it.
 

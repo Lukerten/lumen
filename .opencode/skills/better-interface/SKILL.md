@@ -115,11 +115,11 @@ Treat a review request as read-only. Do not edit source unless the user also ask
 
 ## Before you finish
 
-| Mistake | Fix |
-| --- | --- |
-| A rendering claim whose only evidence is source | Inspect the rendered state, or mark it **Not verified** |
+| Mistake                                                              | Fix                                                            |
+| -------------------------------------------------------------------- | -------------------------------------------------------------- |
+| A rendering claim whose only evidence is source                      | Inspect the rendered state, or mark it **Not verified**        |
 | A coverage row whose evidence cell names no file, component or check | Inspect that domain, or mark it `Not reviewed` with the reason |
-| A domain marked `Clear` although its skill never loaded | Mark it `Not reviewed` and name the skill |
+| A domain marked `Clear` although its skill never loaded              | Mark it `Not reviewed` and name the skill                      |
 
 ## Review output format
 
