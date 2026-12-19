@@ -5,7 +5,11 @@
 }: let
   inherit (pkgs) lib makeWrapper symlinkJoin;
   inherit (perSystem.self) calendard calendarctl calendar notifyctl notifyd lumen;
-  tools = [calendard calendarctl calendar notifyctl notifyd];
+
+  deamons = [calendard notifyd];
+  cliTools = [calendarctl notifyctl];
+  apps = [calendar];
+  tools = deamons ++ cliTools ++ apps;
 in
   symlinkJoin {
     pname = "lumen-wrapped";

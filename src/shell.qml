@@ -3,8 +3,13 @@ import Quickshell
 import "app"
 import "bar"
 import "core"
+import "notify"
 
 ShellRoot {
+    NotificationRuntime {
+        id: notificationRuntime
+    }
+
     DockOverrides {
         id: dockOverrides
     }
@@ -21,6 +26,11 @@ ShellRoot {
     MenuIpc {}
 
     CalendarAppIpc {}
+
+    NotificationPopup {
+        runtime: notificationRuntime
+        overrides: dockOverrides
+    }
 
     Variants {
         model: Quickshell.screens
