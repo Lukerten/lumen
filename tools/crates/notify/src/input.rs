@@ -1,4 +1,5 @@
 use crate::Urgency;
+use serde::Serialize;
 use std::collections::BTreeMap;
 
 pub const MAX_TEXT_BYTES: usize = 64 * 1024;
@@ -6,13 +7,15 @@ pub const MAX_ACTIONS: usize = 32;
 pub const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_IMAGE_DIMENSION: i32 = 4096;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Action {
     pub key: String,
     pub label: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ImageData {
     pub width: i32,
     pub height: i32,

@@ -1,6 +1,6 @@
 use crate::{
-    CloseReason, Deadline, Lifecycle, Notification, NotificationEvent, NotificationInput, Urgency,
-    ValidationError, deadline::for_timeout,
+    CloseReason, Deadline, Lifecycle, Notification, NotificationEvent, NotificationInput,
+    NotificationSnapshot, Urgency, ValidationError, deadline::for_timeout,
 };
 use std::{collections::BTreeMap, time::Instant};
 
@@ -161,6 +161,21 @@ impl NotificationStore {
     pub fn active(&self) -> impl Iterator<Item = &Notification> {
         self.items.values()
     }
+    pub fn snapshot(&self) -> Vec<NotificationSnapshot> {
+        self.active().map(NotificationSnapshot::from).collect()
+    }
+
+    pub fn popup_snapshot(&self) -> Vec<NotificationSnapshot> {
+        self.active()
+            .filter(|notification| {
+                matches!(
+                    notification.lifecycle,
+                    Lifecycle::Ready | Lifecycle::Presented
+                )
+            })
+            .map(NotificationSnapshot::from)
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -242,5 +257,22 @@ mod tests {
                 reason: CloseReason::Dismissed
             }
         );
+    }
+
+    #[test]
+    fn popup_snapshot_hides_held_items_and_serializes_render_data() {
+        let mut store = NotificationStore::default();
+        store.set_zen(true);
+        let (held_id, _) = store.notify(":1.2", 0, input(Urgency::Normal, 0)).unwrap();
+        assert!(store.popup_snapshot().is_empty());
+
+        store.set_zen(false);
+        let snapshot = store.popup_snapshot();
+        assert_eq!(snapshot.len(), 1);
+        assert_eq!(snapshot[0].id, held_id);
+        assert_eq!(snapshot[0].lifecycle, Lifecycle::Ready);
+        let json = serde_json::to_value(&snapshot[0]).unwrap();
+        assert_eq!(json["appName"], "test");
+        assert_eq!(json["expireTimeout"], 0);
     }
 }

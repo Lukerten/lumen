@@ -1,7 +1,9 @@
 use crate::NotificationInput;
+use serde::Serialize;
 use std::time::Instant;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Urgency {
     Low,
     #[default]
@@ -20,7 +22,8 @@ impl Urgency {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Lifecycle {
     Held,
     Ready,
@@ -44,4 +47,38 @@ pub struct Notification {
     pub lifecycle: Lifecycle,
     pub deadline: Option<Instant>,
     pub generation: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationSnapshot {
+    pub id: u32,
+    pub app_name: String,
+    pub app_icon: String,
+    pub summary: String,
+    pub body: String,
+    pub actions: Vec<crate::Action>,
+    pub urgency: Urgency,
+    pub expire_timeout: i32,
+    pub image: Option<crate::ImageData>,
+    pub hints: std::collections::BTreeMap<String, String>,
+    pub lifecycle: Lifecycle,
+}
+
+impl From<&Notification> for NotificationSnapshot {
+    fn from(notification: &Notification) -> Self {
+        Self {
+            id: notification.id,
+            app_name: notification.input.app_name.clone(),
+            app_icon: notification.input.app_icon.clone(),
+            summary: notification.input.summary.clone(),
+            body: notification.input.body.clone(),
+            actions: notification.input.actions.clone(),
+            urgency: notification.input.urgency,
+            expire_timeout: notification.input.expire_timeout,
+            image: notification.input.image.clone(),
+            hints: notification.input.hints.clone(),
+            lifecycle: notification.lifecycle,
+        }
+    }
 }
