@@ -28,7 +28,6 @@ YamlFile {
     readonly property int barMargin: requireKey("bar.margin")
     readonly property string barBackground: optionalKey("bar.background") ?? background
     readonly property string barColor: optionalKey("bar.color") ?? color
-    readonly property bool notificationsEnable: optionalKey("notifications.enable") ?? false
     readonly property string notificationsBackground: optionalKey("notifications.background") ?? background
     readonly property string notificationsColor: optionalKey("notifications.color") ?? color
     readonly property string notificationsColorUrgent: optionalKey("notifications.color-urgent") ?? "base0A"

@@ -1,6 +1,9 @@
+mod control;
 mod owners;
 mod service;
 
+use control::RuntimeControl;
+use notify::notification_config_path;
 use service::{Notifications, OBJECT_PATH};
 use std::{
     fmt,
@@ -38,11 +41,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     VERBOSE.store(verbose, Ordering::Relaxed);
     verbose_log(format_args!("starting"));
 
-    let service = Notifications::new();
+    let service = Notifications::new(notification_config_path()?)?;
     let connection = Connection::session().await?;
     connection
         .object_server()
         .at(OBJECT_PATH, service.clone())
+        .await?;
+    connection
+        .object_server()
+        .at(OBJECT_PATH, RuntimeControl::new(service.clone()))
         .await?;
     let owner_changes = owners::subscribe_to_owner_changes(&connection).await?;
     tokio::spawn(owners::remove_disconnected_senders(

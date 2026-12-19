@@ -2,9 +2,11 @@ use super::*;
 use futures_util::StreamExt;
 use std::{
     collections::HashMap,
+    fs,
     io::{BufRead, BufReader},
+    path::PathBuf,
     process::{Child, Command, Stdio},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use zbus::{Proxy, zvariant::OwnedValue};
 
@@ -47,10 +49,29 @@ impl Drop for PrivateBus {
     }
 }
 
+struct TestConfig(PathBuf);
+
+impl TestConfig {
+    fn new() -> Self {
+        let id = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        Self(std::env::temp_dir().join(format!("notifyd-test-{}-{id}.yaml", std::process::id())))
+    }
+}
+
+impl Drop for TestConfig {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
 #[tokio::test]
-async fn private_bus_protocol_methods_validation_actions_and_deadlines() {
+async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
     let (_bus, address) = PrivateBus::start();
-    let server_service = Notifications::new();
+    let config = TestConfig::new();
+    let server_service = Notifications::new(config.0.clone()).unwrap();
     let server = zbus::connection::Builder::address(address.as_str())
         .unwrap()
         .build()
@@ -59,6 +80,11 @@ async fn private_bus_protocol_methods_validation_actions_and_deadlines() {
     server
         .object_server()
         .at(OBJECT_PATH, server_service.clone())
+        .await
+        .unwrap();
+    server
+        .object_server()
+        .at(OBJECT_PATH, RuntimeControl::new(server_service.clone()))
         .await
         .unwrap();
     let owner_changes = owners::subscribe_to_owner_changes(&server).await.unwrap();
@@ -84,6 +110,14 @@ async fn private_bus_protocol_methods_validation_actions_and_deadlines() {
     )
     .await
     .unwrap();
+    let control = Proxy::new(
+        &client,
+        "org.freedesktop.Notifications",
+        OBJECT_PATH,
+        "org.lumen.Notifications.Control1",
+    )
+    .await
+    .unwrap();
     let info: (String, String, String, String) =
         proxy.call("GetServerInformation", &()).await.unwrap();
     assert_eq!(info.0, "Lumen notifyd");
@@ -103,6 +137,22 @@ async fn private_bus_protocol_methods_validation_actions_and_deadlines() {
         &hints,
         30i32,
     );
+    assert!(!control.call::<_, _, bool>("GetZen", &()).await.unwrap());
+    let _: () = control.call("SetZen", &(true,)).await.unwrap();
+    assert!(control.call::<_, _, bool>("GetZen", &()).await.unwrap());
+    assert!(Notifications::new(config.0.clone()).unwrap().zen().unwrap());
+    let held_id: u32 = proxy.call("Notify", &args).await.unwrap();
+    assert_eq!(
+        server_service.notification(held_id).unwrap().lifecycle,
+        notify::Lifecycle::Held
+    );
+    let _: () = control.call("SetZen", &(false,)).await.unwrap();
+    assert!(!control.call::<_, _, bool>("GetZen", &()).await.unwrap());
+    assert_eq!(
+        server_service.notification(held_id).unwrap().lifecycle,
+        notify::Lifecycle::Ready
+    );
+
     let id: u32 = proxy.call("Notify", &args).await.unwrap();
     let replacement_args = (
         "test",
@@ -127,14 +177,6 @@ async fn private_bus_protocol_methods_validation_actions_and_deadlines() {
             .key,
         "open"
     );
-    let control = Proxy::new(
-        &client,
-        "org.freedesktop.Notifications",
-        OBJECT_PATH,
-        "org.lumen.Notifications.Control1",
-    )
-    .await
-    .unwrap();
     assert!(
         control
             .call::<_, _, bool>("Presented", &(id,))

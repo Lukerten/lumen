@@ -3,7 +3,6 @@ import Quickshell
 import "app"
 import "bar"
 import "core"
-import "notify"
 
 ShellRoot {
     DockOverrides {
@@ -22,15 +21,6 @@ ShellRoot {
     MenuIpc {}
 
     CalendarAppIpc {}
-
-    Loader {
-        active: Config.notificationsEnable
-        sourceComponent: Component {
-            NotificationDaemon {
-                overrides: dockOverrides
-            }
-        }
-    }
 
     Variants {
         model: Quickshell.screens

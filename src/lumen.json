@@ -52,11 +52,6 @@
     }
   },
   "notifications": {
-    "enable": {
-      "type": "bool",
-      "default": false,
-      "description": "Whether Lumen should own org.freedesktop.Notifications and show notification popups."
-    },
     "background": {
       "type": "base16",
       "defaultFrom": "background",

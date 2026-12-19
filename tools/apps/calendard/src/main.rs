@@ -11,7 +11,44 @@ use watcher::{Change, FileWatcher, WatchPath};
 const DAY: i64 = 86_400;
 const RELOAD_RETRY: Duration = Duration::from_secs(30);
 
+struct Notifier {
+    connection: zbus::blocking::Connection,
+}
+
+impl Notifier {
+    fn connect() -> Result<Self, zbus::Error> {
+        Ok(Self {
+            connection: zbus::blocking::Connection::session()?,
+        })
+    }
+
+    fn notify(&self, reminder: &Reminder) -> Result<(), zbus::Error> {
+        let proxy = zbus::blocking::Proxy::new(
+            &self.connection,
+            "org.freedesktop.Notifications",
+            "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications",
+        )?;
+        let actions: [&str; 0] = [];
+        let hints = std::collections::HashMap::<String, zbus::zvariant::OwnedValue>::new();
+        let body = format!("{} · {}", reminder.calendar_name, reminder.time_context);
+        let args = (
+            "Lumen Calendar",
+            0u32,
+            "calendar",
+            reminder.title.as_str(),
+            body.as_str(),
+            &actions,
+            hints,
+            -1i32,
+        );
+        let _: u32 = proxy.call("Notify", &args)?;
+        Ok(())
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let notifier = Notifier::connect()?;
     let CalendarPaths {
         root,
         config: settings,
@@ -37,7 +74,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     schedule.reload(&root, &settings, from);
     loop {
         let now = now_seconds()?;
-        let next = deliver_due(&schedule, now, &mut delivered);
+        let next = deliver_due(&schedule, now, &mut delivered, |reminder| {
+            notifier.notify(reminder)
+        });
         if now >= schedule.until && !schedule.stale {
             from = schedule.until;
             schedule.reload(&root, &settings, from);
@@ -71,12 +110,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
-fn deliver_due(schedule: &Schedule, now: i64, delivered: &mut BTreeMap<ReminderId, i64>) -> i64 {
+fn deliver_due<E: std::fmt::Display>(
+    schedule: &Schedule,
+    now: i64,
+    delivered: &mut BTreeMap<ReminderId, i64>,
+    show: impl Fn(&Reminder) -> Result<(), E>,
+) -> i64 {
     let mut next = schedule.until;
     for reminder in schedule.reminders() {
         if reminder.scheduled_at > now {
             next = next.min(reminder.scheduled_at);
-        } else if !deliver_once(reminder, delivered, notify) {
+        } else if !deliver_once(reminder, delivered, &show) {
             next = next.min(now.saturating_add(RELOAD_RETRY.as_secs() as i64));
         }
     }
@@ -217,17 +261,6 @@ fn batch(watcher: &FileWatcher, timeout: Duration) -> Result<Batch, Box<dyn std:
 
 fn now_seconds() -> Result<i64, std::time::SystemTimeError> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64)
-}
-
-fn notify(reminder: &Reminder) -> Result<(), notify_rust::error::Error> {
-    notify_rust::Notification::new()
-        .summary(&reminder.title)
-        .body(&format!(
-            "{} · {}",
-            reminder.calendar_name, reminder.time_context
-        ))
-        .show()?;
-    Ok(())
 }
 
 #[cfg(test)]

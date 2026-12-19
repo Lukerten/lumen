@@ -1,5 +1,6 @@
 use std::{
     collections::{BTreeMap, HashMap},
+    path::PathBuf,
     sync::{Arc, Mutex},
 };
 
@@ -12,18 +13,50 @@ const MAX_HINT_COUNT: usize = 64;
 #[derive(Clone)]
 pub struct Notifications {
     store: Arc<Mutex<NotificationStore>>,
+    config_path: PathBuf,
 }
 
 impl Notifications {
-    pub fn new() -> Self {
-        Self {
-            store: Arc::new(Mutex::new(NotificationStore::default())),
-        }
+    pub fn new(config_path: PathBuf) -> std::io::Result<Self> {
+        let config = notify::NotificationConfig::load(&config_path)?;
+        let mut store = NotificationStore::default();
+        store.set_zen(config.zen());
+        Ok(Self {
+            store: Arc::new(Mutex::new(store)),
+            config_path,
+        })
     }
 
     #[cfg(test)]
     pub fn notification(&self, id: u32) -> Option<notify::Notification> {
         self.store.lock().ok()?.get(id).cloned()
+    }
+
+    pub fn zen(&self) -> fdo::Result<bool> {
+        Ok(self.lock()?.zen())
+    }
+
+    pub fn set_zen(&self, zen: bool) -> fdo::Result<()> {
+        let mut config = notify::NotificationConfig::load(&self.config_path)
+            .map_err(|error| fdo::Error::Failed(error.to_string()))?;
+        config.set_zen(zen);
+        config
+            .save(&self.config_path)
+            .map_err(|error| fdo::Error::Failed(error.to_string()))?;
+
+        let ready = self.lock()?.set_zen(zen);
+        if ready.is_empty() {
+            crate::verbose_log(format_args!(
+                "zen mode {}",
+                if zen { "enabled" } else { "disabled" }
+            ));
+        } else {
+            crate::verbose_log(format_args!(
+                "zen mode disabled; released {} notification(s)",
+                ready.len()
+            ));
+        }
+        Ok(())
     }
 }
 
