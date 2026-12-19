@@ -1,5 +1,5 @@
 [workspace]
-members = ["apps/calendarctl", "apps/calendard", "apps/calendar", "crates/calendar", "crates/watcher"]
+members = ["apps/calendarctl", "apps/calendard", "apps/calendar", "crates/calendar", "crates/notify", "crates/watcher"]
 exclude = ["apps/calendar-old", "playground"]
 resolver = "3"
 
