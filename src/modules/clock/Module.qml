@@ -27,7 +27,9 @@ Text {
     font.pixelSize: style.pixelSize
     color: style.color
     elide: Text.ElideRight
-    width: Math.min(metrics.advanceWidth, style.maxWidth)
+    width: Math.max(24, Math.min(metrics.advanceWidth, style.maxWidth))
+    height: Math.max(implicitHeight, 24)
+    verticalAlignment: Text.AlignVCenter
 
     TextMetrics {
         id: metrics
@@ -58,6 +60,7 @@ Text {
     ClickArea {
         anchors.fill: parent
         moduleName: "clock"
+        accessibleName: `Clock, ${Qt.formatDateTime(root.now, "dddd, d MMMM yyyy HH:mm")}`
         leftBuiltIn: () => calendarMenu.item?.toggle()
     }
 }

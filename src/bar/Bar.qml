@@ -11,30 +11,50 @@ PanelWindow {
     required property BarVisibility visibilityState
     required property string monitorName
 
+    property bool integratedMenuOpen: false
+    property color integratedMenuSurface: Theme.barBackground
+    property var activeMenu: null
+
     readonly property var monitor: Compositor.monitorFor(root.screen)
     readonly property bool autoDocked: Compositor.autoDocks(root.monitor)
     readonly property bool docked: overrides.isDocked(root.screen.name, autoDocked)
     readonly property real moduleMaxWidth: root.width / 4
+    readonly property bool rtl: Qt.application.layoutDirection === Qt.RightToLeft
+    readonly property real sectionScale: Layout.sectionScale(body.width, Config.barMargin, Config.barSpacing, leftSection.implicitWidth, centerSection.implicitWidth, rightSection.implicitWidth)
+    readonly property color barSurfaceColor: root.docked && root.integratedMenuOpen ? root.integratedMenuSurface : Theme.barBackground
     readonly property var menuAnchorItem: body
+    readonly property Item menuHostItem: menuHost
+    readonly property real activeMenuHeight: {
+        if (!root.activeMenu)
+            return 0;
+        if (!root.activeMenu.dockedMode || Config.reduceMotion)
+            return root.activeMenu.opened || root.activeMenu.closing ? root.activeMenu.requestedHeight : 0;
+        return root.activeMenu.requestedHeight * root.activeMenu.transitionProgress;
+    }
+    readonly property real menuReserveHeight: MenuPlacement.maxMenuBottomForScreen(root.monitorName)
 
     readonly property var sides: ({
             bodyWidth: body.width,
             spacing: Config.barSpacing,
             margin: Config.barMargin,
             left: {
-                width: leftSection.implicitWidth,
+                width: leftSection.width,
+                naturalWidth: leftSection.implicitWidth,
                 hasContent: leftSection.hasContent
             },
             center: {
-                width: centerSection.implicitWidth,
+                width: centerSection.width,
+                naturalWidth: centerSection.implicitWidth,
                 hasContent: centerSection.hasContent
             },
             right: {
-                width: rightSection.implicitWidth,
+                width: rightSection.width,
+                naturalWidth: rightSection.implicitWidth,
                 hasContent: rightSection.hasContent
-            }
+            },
+            rtl: root.rtl
         })
-    readonly property bool hasCenter: Layout.isCenterShown(root.sides)
+    readonly property bool hasCenter: centerSection.hasContent && centerSection.width > 0
     readonly property var leftSpan: Layout.leftSpacerSpan(root.sides, root.hasCenter)
     readonly property var rightSpan: Layout.rightSpacerSpan(root.sides, root.hasCenter)
 
@@ -44,11 +64,24 @@ PanelWindow {
         right: true
     }
     visible: Config.barEnable && !root.visibilityState.isHidden(root.monitorName)
-    implicitHeight: Config.barHeight + Config.barGap
+    implicitHeight: Math.max(Config.barHeight + Config.barGap, root.menuReserveHeight)
     exclusiveZone: Config.barHeight + (root.docked ? 0 : Config.barGap)
+    focusable: root.activeMenu !== null
     color: "transparent"
     mask: Region {
-        item: body
+        Region {
+            item: body
+        }
+
+        Region {
+            x: root.activeMenu ? root.activeMenu.menuSurfaceItem.x : 0
+            y: menuHost.y
+            width: root.activeMenu ? root.activeMenu.requestedWidth : 0
+            height: menuHost.height
+            radius: Config.barRounding
+            topLeftRadius: root.activeMenu?.dockedMode ? 0 : Config.barRounding
+            topRightRadius: root.activeMenu?.dockedMode ? 0 : Config.barRounding
+        }
     }
 
     Component.onCompleted: MenuPlacement.registerBar(root)
@@ -64,9 +97,11 @@ PanelWindow {
 
         anchors.left: parent.left
         anchors.right: parent.right
+        LayoutMirroring.enabled: root.rtl
+        LayoutMirroring.childrenInherit: true
         y: root.docked ? 0 : Config.barGap
         height: Config.barHeight
-        color: root.docked ? Theme.barBackground : "transparent"
+        color: root.docked ? root.barSurfaceColor : "transparent"
 
         Behavior on y {
             NumberAnimation {
@@ -77,7 +112,7 @@ PanelWindow {
 
         Behavior on color {
             ColorAnimation {
-                duration: Motion.duration
+                duration: Motion.colorDuration
                 easing.type: Motion.easing
             }
         }
@@ -88,6 +123,7 @@ PanelWindow {
             anchors.left: parent.left
             anchors.leftMargin: Config.barMargin
             anchors.verticalCenter: parent.verticalCenter
+            maxWidth: leftSection.implicitWidth * root.sectionScale
             names: Config.barLeft
             docked: root.docked
             moduleMaxWidth: root.moduleMaxWidth
@@ -98,6 +134,7 @@ PanelWindow {
             id: centerSection
 
             visible: root.hasCenter
+            maxWidth: centerSection.implicitWidth * root.sectionScale
             anchors.centerIn: parent
             names: Config.barCenter
             docked: root.docked
@@ -111,6 +148,7 @@ PanelWindow {
             anchors.right: parent.right
             anchors.rightMargin: Config.barMargin
             anchors.verticalCenter: parent.verticalCenter
+            maxWidth: rightSection.implicitWidth * root.sectionScale
             names: Config.barRight
             docked: root.docked
             moduleMaxWidth: root.moduleMaxWidth
@@ -121,12 +159,24 @@ PanelWindow {
             x: root.leftSpan.x
             width: root.leftSpan.width
             docked: root.docked
+            surfaceColor: root.barSurfaceColor
         }
 
         Spacer {
             x: root.rightSpan.x
             width: root.rightSpan.width
             docked: root.docked
+            surfaceColor: root.barSurfaceColor
         }
+    }
+
+    Item {
+        id: menuHost
+
+        x: 0
+        y: root.activeMenu ? root.activeMenu.surfaceY : body.y + body.height
+        width: body.width
+        height: root.activeMenuHeight
+        clip: true
     }
 }

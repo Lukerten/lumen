@@ -16,6 +16,8 @@ Item {
     readonly property real rowHeight: Math.round(root.em * 2.25)
     readonly property real indent: Math.round(root.em * 1.25)
     readonly property real menuWidth: Math.round(root.em * 18)
+    readonly property real maxHeight: Math.max(root.rowHeight + root.pad * 3, (popup.screen ? popup.screen.height : 800) - Config.barHeight - root.pad * 2)
+    readonly property real maxEntriesHeight: root.maxHeight - root.rowHeight - root.pad * 3
 
     visible: false
     width: 0
@@ -59,28 +61,16 @@ Item {
         implicitHeight: panel.implicitHeight
 
         onVisibleChanged: {
-            if (visible)
-                entrance.restart();
-            else
+            if (!visible)
                 root.close();
-        }
-
-        NumberAnimation {
-            id: entrance
-
-            target: panel
-            property: "opacity"
-            from: 0
-            to: 1
-            duration: Motion.duration
-            easing.type: Motion.easing
         }
 
         Rectangle {
             id: panel
 
             width: popup.implicitWidth
-            implicitHeight: content.implicitHeight + root.pad * 2
+            implicitHeight: Math.min(titleRow.height + Math.min(entriesLoader.implicitHeight, root.maxEntriesHeight) + root.pad * 3, root.maxHeight)
+            height: implicitHeight
             radius: Config.barRounding
             color: Qt.alpha(Theme.palette.base00, 0.96)
             focus: true
@@ -95,6 +85,8 @@ Item {
                 width: panel.width - root.pad * 2
 
                 Row {
+                    id: titleRow
+
                     width: content.width
                     height: root.rowHeight
                     spacing: root.pad
@@ -125,12 +117,27 @@ Item {
                     }
                 }
 
-                Loader {
-                    width: content.width
-                    active: root.shown
-                    sourceComponent: entriesComponent
+                Flickable {
+                    id: menuViewport
 
-                    onLoaded: item.handle = Qt.binding(() => root.menu)
+                    y: titleRow.height
+                    width: content.width
+                    height: Math.max(0, panel.height - titleRow.height - root.pad * 3)
+                    contentWidth: width
+                    contentHeight: entriesLoader.item ? entriesLoader.item.implicitHeight : 0
+                    clip: true
+                    interactive: contentHeight > height
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    Loader {
+                        id: entriesLoader
+
+                        width: menuViewport.width
+                        active: root.shown
+                        sourceComponent: entriesComponent
+
+                        onLoaded: item.handle = Qt.binding(() => root.menu)
+                    }
                 }
             }
         }
@@ -143,6 +150,7 @@ Item {
             id: entries
 
             property var handle: null
+            property bool isOpen: true
 
             width: parent.width
 
@@ -178,7 +186,7 @@ Item {
                         width: entry.width
                         height: visible ? root.rowHeight : 0
                         radius: root.pad
-                        color: hover.containsMouse && entry.modelData.enabled ? Theme.palette.base02 : "transparent"
+                        color: hoverHandler.hovered && entry.modelData.enabled ? Theme.palette.base02 : "transparent"
 
                         Item {
                             id: iconSlot
@@ -220,13 +228,19 @@ Item {
                             font.pixelSize: root.em
                         }
 
-                        MouseArea {
-                            id: hover
+                        HoverHandler {
+                            id: hoverHandler
 
+                            acceptedDevices: PointerDevice.Mouse | PointerDevice.Stylus
+                        }
+
+                        MouseArea {
                             anchors.fill: parent
-                            hoverEnabled: true
-                            enabled: entry.modelData.enabled
+                            enabled: entry.modelData.enabled && entries.isOpen
                             cursorShape: Qt.PointingHandCursor
+
+                            Accessible.role: Accessible.Button
+                            Accessible.name: entry.modelData.hasChildren ? `${entry.modelData.text}, ${entry.expanded ? "expanded" : "collapsed"}` : entry.modelData.text
 
                             onClicked: {
                                 if (entry.modelData.hasChildren) {
@@ -270,6 +284,7 @@ Item {
 
                             onLoaded: {
                                 item.handle = Qt.binding(() => entry.modelData);
+                                item.isOpen = Qt.binding(() => entry.expanded && entries.isOpen);
                             }
                         }
                     }

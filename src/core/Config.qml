@@ -21,6 +21,7 @@ YamlFile {
     readonly property int barRounding: optionalKey("bar.rounding") ?? rounding
     readonly property int barGap: requireKey("bar.gap")
     readonly property int barSpeed: requireKey("bar.speed")
+    readonly property bool reduceMotion: optionalKey("reduceMotion") ?? false
     readonly property int barInnerPadding: requireKey("bar.innerPadding")
     readonly property int barOuterPadding: requireKey("bar.outerPadding")
     readonly property int barSpacing: requireKey("bar.spacing")

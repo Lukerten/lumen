@@ -5,33 +5,38 @@
   },
   "height": {
     "type": "int",
-    "default": 36
+    "default": 36,
+    "description": "Height of the bar in pixels."
   },
   "rounding": {
     "type": "int",
-    "defaultFrom": "rounding"
+    "defaultFrom": "rounding",
+    "description": "Corner radius for undocked bar blocks and module backgrounds."
   },
   "gap": {
     "type": "int",
-    "default": 8
+    "default": 8,
+    "description": "Vertical space between the bar and the screen edge while the bar is undocked."
   },
   "innerPadding": {
     "type": "unsignedInt",
     "default": 10,
-    "description": "Space on each side of a module inside a block."
+    "description": "Horizontal padding on both sides of each module, between modules and separators."
   },
   "outerPadding": {
     "type": "unsignedInt",
     "default": 10,
-    "description": "Space on both outer edges of a block."
+    "description": "Horizontal padding at the start and end of each block, outside its modules."
   },
   "spacing": {
     "type": "unsignedInt",
-    "default": 6
+    "default": 6,
+    "description": "Horizontal space between blocks and bar sections."
   },
   "margin": {
     "type": "unsignedInt",
-    "default": 12
+    "default": 12,
+    "description": "Horizontal inset between the left and right bar sections and the screen edges."
   },
   "background": {
     "type": "base16",
@@ -43,6 +48,7 @@
   },
   "speed": {
     "type": "int",
-    "default": 240
+    "default": 160,
+    "description": "Shared interface transition duration in milliseconds. The reduceMotion setting disables movement and size transitions."
   }
 }

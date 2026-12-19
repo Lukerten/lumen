@@ -34,6 +34,11 @@
     "default": "base0D",
     "description": "Accent foreground Base16 slot."
   },
+  "reduceMotion": {
+    "type": "bool",
+    "default": false,
+    "description": "Disable movement and size animations for people who prefer reduced motion."
+  },
   "font": {
     "family": {
       "type": "string",

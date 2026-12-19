@@ -39,13 +39,14 @@ Item {
         return ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"][Math.min(9, Math.floor(root.percentage / 10))];
     }
 
-    width: available ? content.width : 0
-    height: content.height
+    width: available ? Math.max(content.width, 24) : 0
+    height: Math.max(content.height, 24)
     visible: root.available
 
     Row {
         id: content
 
+        anchors.centerIn: parent
         spacing: Math.round(root.em / 3)
 
         Text {
@@ -77,5 +78,6 @@ Item {
     ClickArea {
         anchors.fill: parent
         moduleName: "batteryctl"
+        accessibleName: `Battery ${root.percentage}%${root.charging ? ", charging" : ""}`
     }
 }

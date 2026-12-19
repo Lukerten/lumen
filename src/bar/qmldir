@@ -7,3 +7,4 @@ BarIpc 1.0 BarIpc.qml
 BarVisibility 1.0 BarVisibility.qml
 DockOverrides 1.0 DockOverrides.qml
 Section 1.0 Section.qml
+SectionScrollButton 1.0 SectionScrollButton.qml

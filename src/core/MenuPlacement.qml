@@ -55,4 +55,15 @@ QtObject {
     function menuForScreen(menuName, monitorName) {
         return menus[menuName]?.[monitorName] ?? null;
     }
+
+    function maxMenuBottomForScreen(monitorName) {
+        let bottom = 0;
+        for (const byMonitor of Object.values(menus)) {
+            const menu = byMonitor[monitorName];
+            if (menu)
+                bottom = Math.max(bottom, menu.panelBottom);
+        }
+
+        return bottom;
+    }
 }

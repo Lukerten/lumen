@@ -13,6 +13,7 @@ Menu {
     contentPadding: root.em * 1.2
     contentRightPadding: contentPadding
     screenInset: root.em * 1.5
+    reserveHeight: root.em * 15.6
 
     readonly property real em: Config.fontSizeMedium
     readonly property real rowHeight: root.em * 3.5
@@ -55,7 +56,8 @@ Menu {
         const minutes = Math.ceil((new Date(nextStart) - root.now) / 60000);
         return "Next in " + root.formatDuration(minutes);
     }
-    readonly property real listHeight: Math.min(Math.max(root.em * 2.8, root.todayEvents.length * root.rowHeight), root.availableHeight - root.em * 12)
+    readonly property real maxListHeight: Math.max(root.em * 2.8, Math.min(root.em * 7, root.availableHeight - root.em * 7.5))
+    readonly property real listHeight: Math.min(Math.max(root.em * 2.8, root.todayEvents.length * root.rowHeight), root.maxListHeight)
     readonly property real preferredContentHeight: content.implicitHeight
 
     function eventColor(event) {

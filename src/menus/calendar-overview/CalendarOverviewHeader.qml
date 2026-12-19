@@ -30,7 +30,7 @@ Item {
         anchors.baseline: title.baseline
         anchors.right: countdown.left
         anchors.rightMargin: root.em * 0.5
-        text: Qt.formatDate(root.now, "ddd, d MMM")
+        text: Qt.formatDate(root.now, "d. MMMM yyyy")
         color: root.mutedColor
         font.family: Config.fontFamily
         font.pixelSize: root.em * 0.8

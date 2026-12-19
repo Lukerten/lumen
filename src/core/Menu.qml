@@ -1,9 +1,7 @@
 import QtQuick
-import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Wayland
 
-PanelWindow {
+Item {
     id: root
 
     default property alias content: contentItem.data
@@ -16,14 +14,18 @@ PanelWindow {
     property real emptyWidth: 360
     property real emptyHeight: 240
     property real screenInset: 24
-    property int openingDuration: Motion.duration
-    property real openingScale: 0.94
-    property bool entering: false
+    property real reserveHeight: 0
+    readonly property int openingDuration: Motion.duration
+    readonly property int closingDuration: Math.round(Motion.duration * 0.6)
+    property bool closing: false
     property bool centered: false
+    property real transitionProgress: 0
 
     readonly property var barWindow: MenuPlacement.barForScreen(root.screenName)
     readonly property Item anchorItem: root.barWindow?.menuAnchorItem ?? null
     readonly property bool barDocked: root.barWindow?.docked ?? true
+    readonly property bool dockedMode: root.barWindow !== null && root.barDocked && !root.centered
+    readonly property Item menuSurfaceItem: surface
     readonly property string menuColorSlot: Config.menuOption(root.menuName, "color")
     readonly property string menuColorAccentSlot: Config.menuOption(root.menuName, "color-accent")
     readonly property string menuColorAltSlot: Config.menuOption(root.menuName, "color-alt")
@@ -36,43 +38,64 @@ PanelWindow {
     readonly property color menuSurfaceColor: Theme.palette[root.menuBackgroundSlot]
     readonly property color menuAccentSurfaceColor: Theme.palette[root.menuBackgroundAccentSlot]
     readonly property color menuAltSurfaceColor: Theme.palette[root.menuBackgroundAltSlot]
-    readonly property real availableWidth: Math.max(1, (root.barWindow?.screen?.width ?? root.screen?.width ?? 0) - root.screenInset * 2)
-    readonly property real availableHeight: Math.max(1, (root.barWindow?.screen?.height ?? root.screen?.height ?? 0) - root.screenInset * 2)
-    readonly property real requestedWidth: contentItem.children.length > 0 ? contentItem.children[0].implicitWidth + root.contentPadding + root.contentRightPadding : root.emptyWidth
-    readonly property real requestedHeight: contentItem.children.length > 0 ? contentItem.children[0].implicitHeight + root.contentPadding * 2 : root.emptyHeight
+    readonly property real availableWidth: Math.max(1, (root.barWindow?.screen?.width ?? 0) - root.screenInset * 2)
+    readonly property real anchorOffset: root.anchorItem ? root.anchorItem.y + root.anchorItem.height + (root.barDocked ? 0 : Config.barSpacing) : 0
+    readonly property real availableHeight: Math.max(1, (root.barWindow?.screen?.height ?? 0) - root.screenInset * 2 - (root.centered ? 0 : root.anchorOffset))
+    readonly property real requestedWidth: Math.min(contentItem.children.length > 0 ? contentItem.children[0].implicitWidth + root.contentPadding + root.contentRightPadding : root.emptyWidth, root.availableWidth)
+    readonly property real requestedHeight: Math.min(contentItem.children.length > 0 ? contentItem.children[0].implicitHeight + root.contentPadding * 2 : root.emptyHeight, root.availableHeight)
+    readonly property real panelReserveHeight: Math.min(Math.max(root.requestedHeight, root.reserveHeight), root.availableHeight)
+    readonly property real surfaceY: root.centered && root.barWindow ? Math.max(root.screenInset, (root.barWindow.screen.height - root.requestedHeight) / 2) : root.anchorOffset
+    readonly property real panelBottom: root.surfaceY + root.panelReserveHeight
 
-    implicitWidth: Math.min(root.requestedWidth, root.availableWidth)
-    implicitHeight: Math.min(root.requestedHeight, root.availableHeight)
-    screen: root.barWindow?.screen ?? null
-    visible: root.opened
-    focusable: true
-    aboveWindows: true
-    exclusiveZone: 0
-    WlrLayershell.namespace: "lumen-menu"
-    color: "transparent"
+    width: 0
+    height: 0
+    visible: false
 
-    anchors {
-        top: true
-        left: true
+    NumberAnimation {
+        id: openAnimation
+
+        target: root
+        property: "transitionProgress"
+        to: 1
+        duration: root.openingDuration
+        easing.type: Easing.OutCubic
     }
 
-    margins {
-        top: root.centered && root.screen ? Math.max(root.screenInset, (root.screen.height - root.height) / 2) : root.anchorItem?.y ?? 0
-        left: root.barWindow ? Math.max(root.screenInset, (root.barWindow.screen.width - root.width) / 2) : 0
+    NumberAnimation {
+        id: closeAnimation
+
+        target: root
+        property: "transitionProgress"
+        to: 0
+        duration: root.closingDuration
+        easing.type: Easing.OutCubic
+
+        onFinished: {
+            root.closing = false;
+            root.updateBarIntegration();
+        }
     }
 
     function open() {
-        if (root.barWindow === null)
+        if (root.barWindow === null || root.opened)
             return;
+
+        closeAnimation.stop();
         PopupCoordinator.claim(root);
         root.opened = true;
-        root.entering = true;
+        root.closing = false;
+        openAnimation.start();
     }
 
     function close() {
+        if (!root.opened)
+            return;
+
+        root.closing = true;
         root.opened = false;
-        root.entering = false;
         PopupCoordinator.release(root);
+        openAnimation.stop();
+        closeAnimation.start();
     }
 
     function toggle() {
@@ -93,54 +116,81 @@ PanelWindow {
 
     property string registeredMenuName: ""
     property string registeredScreenName: ""
+    property var integratedBar: null
+
+    function updateBarIntegration() {
+        const nextBar = (root.opened || root.closing) ? root.barWindow : null;
+        if (root.integratedBar && root.integratedBar !== nextBar) {
+            if (root.integratedBar.activeMenu === root)
+                root.integratedBar.activeMenu = null;
+            root.integratedBar.integratedMenuOpen = false;
+        }
+
+        root.integratedBar = nextBar;
+        if (nextBar) {
+            nextBar.activeMenu = root;
+            nextBar.integratedMenuSurface = root.menuSurfaceColor;
+            nextBar.integratedMenuOpen = root.dockedMode;
+        }
+    }
 
     onMenuNameChanged: root.updateRegistration()
     onScreenNameChanged: root.updateRegistration()
+    onOpenedChanged: root.updateBarIntegration()
+    onClosingChanged: root.updateBarIntegration()
+    onBarDockedChanged: root.updateBarIntegration()
+    onDockedModeChanged: root.updateBarIntegration()
+    onMenuSurfaceColorChanged: if (root.opened || root.closing)
+        root.updateBarIntegration()
     Component.onCompleted: root.updateRegistration()
     Component.onDestruction: {
         if (root.registeredMenuName !== "")
             MenuPlacement.unregisterMenu(root.registeredMenuName, root.registeredScreenName, root);
+        if (root.integratedBar?.activeMenu === root) {
+            root.integratedBar.activeMenu = null;
+            root.integratedBar.integratedMenuOpen = false;
+        }
     }
 
     onBarWindowChanged: {
+        root.updateBarIntegration();
         if (root.opened && root.barWindow === null)
             root.close();
     }
 
     HyprlandFocusGrab {
         active: root.opened
-        windows: [root]
+        windows: root.barWindow ? [root.barWindow] : []
 
         onCleared: root.close()
+    }
+
+    Item {
+        id: orphanHost
+
+        visible: false
     }
 
     Rectangle {
         id: surface
 
-        anchors.fill: parent
+        parent: root.barWindow ? root.barWindow.menuHostItem : orphanHost
+        x: (parent.width - width) / 2
+        y: 0
+        width: root.requestedWidth
+        height: root.requestedHeight
+        visible: root.barWindow?.activeMenu === root
+        z: root.opened ? 2 : 1
+        clip: true
         radius: Config.barRounding
         color: root.menuSurfaceColor
         focus: true
-        opacity: root.entering ? 1 : 0
+        opacity: root.dockedMode && !Config.reduceMotion ? 1 : root.transitionProgress
+        scale: root.dockedMode || Config.reduceMotion ? 1 : 0.96 + 0.04 * root.transitionProgress
+        transformOrigin: root.centered ? Item.Center : Item.Top
 
-        transform: Scale {
-            origin.x: surface.width / 2
-            origin.y: root.centered ? surface.height / 2 : 0
-            yScale: root.entering ? 1 : root.openingScale
-
-            Behavior on yScale {
-                NumberAnimation {
-                    duration: root.openingDuration
-                    easing.type: Motion.easing
-                }
-            }
-        }
-
-        Behavior on opacity {
-            NumberAnimation {
-                duration: root.openingDuration
-                easing.type: Motion.easing
-            }
+        transform: Translate {
+            y: root.dockedMode || Config.reduceMotion ? 0 : root.closing ? -12 * (1 - root.transitionProgress) : 8 * (1 - root.transitionProgress)
         }
 
         Keys.onEscapePressed: root.close()
@@ -150,15 +200,15 @@ PanelWindow {
 
             x: root.contentPadding
             y: root.contentPadding
-            width: Math.max(0, root.width - root.contentPadding - root.contentRightPadding)
-            height: Math.max(0, root.height - root.contentPadding * 2)
+            width: Math.max(0, surface.width - root.contentPadding - root.contentRightPadding)
+            height: Math.max(0, surface.height - root.contentPadding * 2)
         }
 
         Rectangle {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            height: root.barDocked && !root.centered ? Math.min(Config.barRounding, parent.height) : 0
+            height: root.dockedMode ? Math.min(Config.barRounding, parent.height) : 0
             color: parent.color
         }
     }

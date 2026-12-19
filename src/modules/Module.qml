@@ -7,6 +7,7 @@ Loader {
     required property string name
     required property var style
     property string monitorName: ""
+    property bool docked: false
 
     readonly property var registered: Registry.components[name]
     readonly property bool custom: Registry.isCustom(name)
@@ -40,7 +41,7 @@ Loader {
         height: root.item ? root.item.height : 0
         visible: root.backgroundSlot !== ""
         color: root.backgroundSlot === "" ? "transparent" : Theme.palette[root.backgroundSlot]
-        radius: Config.barRounding
+        radius: root.docked ? 0 : Config.barRounding
     }
 
     Binding {

@@ -13,11 +13,12 @@ Row {
     readonly property int iconSize: Math.round(root.em)
     readonly property int itemSpacing: Math.round(root.em / 2)
     readonly property int itemCount: SystemTray.items.values.length
-    readonly property real contentWidth: root.itemCount * root.iconSize + Math.max(0, root.itemCount - 1) * root.itemSpacing
+    readonly property int targetSize: Math.max(root.iconSize, 24)
+    readonly property real contentWidth: root.itemCount * root.targetSize + Math.max(0, root.itemCount - 1) * root.itemSpacing
 
     spacing: root.itemSpacing
     width: root.contentWidth
-    height: root.iconSize
+    height: root.targetSize
 
     ContextMenu {
         id: trayMenu
@@ -31,11 +32,16 @@ Row {
 
             required property var modelData
 
-            width: root.iconSize
-            height: root.iconSize
+            width: root.targetSize
+            height: root.targetSize
+
+            Accessible.role: Accessible.Button
+            Accessible.name: entry.modelData.tooltipTitle || entry.modelData.title || entry.modelData.id
 
             IconImage {
-                anchors.fill: parent
+                anchors.centerIn: parent
+                width: root.iconSize
+                height: root.iconSize
                 source: entry.modelData.icon
             }
 

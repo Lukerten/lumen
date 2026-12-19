@@ -16,14 +16,14 @@ Item {
 
     Behavior on backgroundColor {
         ColorAnimation {
-            duration: Motion.duration
+            duration: Motion.colorDuration
             easing.type: Motion.easing
         }
     }
 
     Behavior on textColor {
         ColorAnimation {
-            duration: Motion.duration
+            duration: Motion.colorDuration
             easing.type: Motion.easing
         }
     }
@@ -36,7 +36,6 @@ Item {
 
     readonly property real innerPadding: root.valueOr(root.block.innerPadding, Config.barInnerPadding)
     readonly property real outerPadding: root.valueOr(root.block.outerPadding, Config.barOuterPadding)
-
     implicitWidth: cells.implicitWidth + 2 * root.outerPadding
     implicitHeight: Config.barHeight
 
@@ -111,6 +110,7 @@ Item {
                     name: cell.modelData
                     style: root.textStyle
                     monitorName: root.monitorName
+                    docked: root.docked
                     x: cell.moduleX
                     anchors.verticalCenter: parent.verticalCenter
                 }

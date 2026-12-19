@@ -16,16 +16,16 @@ Row {
     readonly property int idleWidth: Math.round(root.em * 10 / 16)
     readonly property int pillHeight: Math.round(root.em * 10 / 16)
 
-    readonly property real contentWidth: workspaces.reduce((total, workspace) => total + (workspace.active ? root.activeWidth : root.idleWidth), 0) + Math.max(0, workspaces.length - 1) * root.spacing
+    readonly property real contentWidth: workspaces.reduce((total, workspace) => total + Math.max(24, workspace.active ? root.activeWidth : root.idleWidth), 0) + Math.max(0, workspaces.length - 1) * root.spacing
 
     spacing: Math.round(root.em * 5 / 16)
     width: root.contentWidth
-    height: root.pillHeight
+    height: Math.max(root.pillHeight, 24)
 
     Behavior on width {
         NumberAnimation {
-            duration: 180
-            easing.type: Easing.OutCubic
+            duration: Motion.duration
+            easing.type: Motion.easing
         }
     }
 
@@ -39,18 +39,21 @@ Row {
 
             readonly property bool active: pill.modelData.active
 
-            width: pill.active ? root.activeWidth : root.idleWidth
-            height: root.pillHeight
+            width: Math.max(24, pill.active ? root.activeWidth : root.idleWidth)
+            height: Math.max(root.pillHeight, 24)
 
             Behavior on width {
                 NumberAnimation {
-                    duration: 180
-                    easing.type: Easing.OutCubic
+                    duration: Motion.duration
+                    easing.type: Motion.easing
                 }
             }
 
             Rectangle {
-                anchors.fill: parent
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.verticalCenter: parent.verticalCenter
+                width: pill.active ? root.activeWidth : root.idleWidth
+                height: root.pillHeight
                 radius: height / 2
                 color: pill.active ? root.activeColor : root.style.color
                 opacity: pill.active ? 1 : 0.55
@@ -59,6 +62,7 @@ Row {
             ClickArea {
                 anchors.fill: parent
                 moduleName: "workspaces"
+                accessibleName: `Workspace ${pill.modelData.name}${pill.active ? ", active" : ""}`
                 leftBuiltIn: () => Compositor.activate(pill.modelData)
             }
         }

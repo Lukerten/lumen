@@ -11,8 +11,8 @@ Item {
     readonly property string text: Config.moduleOption(root.moduleName, "text") ?? ""
 
     visible: root.text.length > 0
-    width: root.visible ? label.implicitWidth : 0
-    height: label.implicitHeight
+    width: root.visible ? Math.max(label.implicitWidth, 24) : 0
+    height: Math.max(label.implicitHeight, 24)
 
     Text {
         id: label
@@ -24,13 +24,9 @@ Item {
         color: root.style.color
     }
 
-    MouseArea {
+    ClickArea {
         anchors.fill: parent
-        acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-
-        onClicked: mouse => {
-            const option = mouse.button === Qt.LeftButton ? "click-left" : mouse.button === Qt.MiddleButton ? "click-middle" : "click-right";
-            Actions.run(Config.moduleOption(root.moduleName, option));
-        }
+        moduleName: root.moduleName
+        accessibleName: root.text
     }
 }
