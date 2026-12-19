@@ -3617,6 +3617,7 @@ name = "notifyctl"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "futures-util",
  "tokio",
  "zbus 5.19.0",
 ]

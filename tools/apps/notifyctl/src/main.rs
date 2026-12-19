@@ -1,4 +1,5 @@
 use clap::{Parser, Subcommand, ValueEnum};
+use futures_util::StreamExt;
 use zbus::{Connection, Proxy};
 
 const SERVICE: &str = "org.freedesktop.Notifications";
@@ -19,6 +20,16 @@ enum Command {
         #[arg(value_enum, default_value = "status")]
         mode: ZenCommand,
     },
+    /// Print the current notification snapshot as JSON.
+    Snapshot,
+    /// Stream JSON snapshots as notification state changes.
+    Watch,
+    /// Acknowledge that a notification is now being presented.
+    Presented { id: u32 },
+    /// Dismiss a notification from the UI.
+    Dismiss { id: u32 },
+    /// Invoke an action on a notification.
+    Action { id: u32, key: String },
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -31,28 +42,47 @@ enum ZenCommand {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
-    let mode = match args.command {
-        Command::Zen { mode } => mode,
-    };
-
     let connection = Connection::session().await?;
     let proxy = Proxy::new(&connection, SERVICE, OBJECT_PATH, CONTROL_INTERFACE).await?;
 
-    match mode {
-        ZenCommand::Status => {
+    match args.command {
+        Command::Zen {
+            mode: ZenCommand::Status,
+        } => {
             let enabled: bool = proxy.call("GetZen", &()).await?;
-            println!(
-                "Zen mode is {}",
-                if enabled { "enabled" } else { "disabled" }
-            );
+            println!("{}", if enabled { "enabled" } else { "disabled" });
         }
-        ZenCommand::Enable => {
+        Command::Zen {
+            mode: ZenCommand::Enable,
+        } => {
             let _: () = proxy.call("SetZen", &(true,)).await?;
-            println!("Zen mode enabled");
         }
-        ZenCommand::Disable => {
+        Command::Zen {
+            mode: ZenCommand::Disable,
+        } => {
             let _: () = proxy.call("SetZen", &(false,)).await?;
-            println!("Zen mode disabled");
+        }
+        Command::Snapshot => {
+            let snapshot: String = proxy.call("GetSnapshot", &()).await?;
+            println!("{snapshot}");
+        }
+        Command::Watch => {
+            let mut changes = proxy.receive_signal("StateChanged").await?;
+            let snapshot: String = proxy.call("GetSnapshot", &()).await?;
+            println!("{snapshot}");
+            while let Some(message) = changes.next().await {
+                let snapshot: String = message.body().deserialize()?;
+                println!("{snapshot}");
+            }
+        }
+        Command::Presented { id } => {
+            let _: () = proxy.call("Presented", &(id,)).await?;
+        }
+        Command::Dismiss { id } => {
+            let _: () = proxy.call("Dismiss", &(id,)).await?;
+        }
+        Command::Action { id, key } => {
+            let _: () = proxy.call("InvokeAction", &(id, key)).await?;
         }
     }
 
