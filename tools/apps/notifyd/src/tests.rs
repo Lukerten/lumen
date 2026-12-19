@@ -1,0 +1,408 @@
+use super::*;
+use futures_util::StreamExt;
+use std::{
+    collections::HashMap,
+    io::{BufRead, BufReader},
+    process::{Child, Command, Stdio},
+    time::Duration,
+};
+use zbus::{Proxy, zvariant::OwnedValue};
+
+#[test]
+fn verbose_flag_is_optional_and_rejects_unknown_arguments() {
+    assert!(!parse_verbose_flag(Vec::<String>::new()).unwrap());
+    assert!(parse_verbose_flag(["--verbose".to_owned()]).unwrap());
+    assert!(parse_verbose_flag(["-v".to_owned()]).unwrap());
+    assert!(parse_verbose_flag(["--unexpected".to_owned()]).is_err());
+}
+
+struct PrivateBus(Child);
+impl PrivateBus {
+    fn start() -> (Self, String) {
+        let mut command = Command::new("dbus-daemon");
+        if let Some(config) = std::env::var_os("DBUS_SESSION_CONFIG") {
+            command.arg(format!("--config-file={}", config.to_string_lossy()));
+        } else {
+            command.arg("--session");
+        }
+        let mut child = command
+            .args(["--nofork", "--print-address=1"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .expect("dbus-daemon available");
+        let address = BufReader::new(child.stdout.take().unwrap())
+            .lines()
+            .next()
+            .unwrap()
+            .unwrap();
+        let address = address.split(';').next().unwrap().to_owned();
+        (Self(child), address)
+    }
+}
+impl Drop for PrivateBus {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[tokio::test]
+async fn private_bus_protocol_methods_validation_actions_and_deadlines() {
+    let (_bus, address) = PrivateBus::start();
+    let server_service = Notifications::new();
+    let server = zbus::connection::Builder::address(address.as_str())
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    server
+        .object_server()
+        .at(OBJECT_PATH, server_service.clone())
+        .await
+        .unwrap();
+    let owner_changes = owners::subscribe_to_owner_changes(&server).await.unwrap();
+    tokio::spawn(owners::remove_disconnected_senders(
+        server.clone(),
+        server_service.clone(),
+        owner_changes,
+    ));
+    server
+        .request_name("org.freedesktop.Notifications")
+        .await
+        .unwrap();
+    let client = zbus::connection::Builder::address(address.as_str())
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    let proxy = Proxy::new(
+        &client,
+        "org.freedesktop.Notifications",
+        OBJECT_PATH,
+        "org.freedesktop.Notifications",
+    )
+    .await
+    .unwrap();
+    let info: (String, String, String, String) =
+        proxy.call("GetServerInformation", &()).await.unwrap();
+    assert_eq!(info.0, "Lumen notifyd");
+    let capabilities: Vec<String> = proxy.call("GetCapabilities", &()).await.unwrap();
+    assert!(!capabilities.contains(&"actions".to_owned()));
+
+    let mut closed = proxy.receive_signal("NotificationClosed").await.unwrap();
+    let actions = vec!["open".to_owned(), "Open".to_owned()];
+    let hints = HashMap::<String, OwnedValue>::new();
+    let args = (
+        "test",
+        0u32,
+        "",
+        "summary",
+        "body",
+        actions.as_slice(),
+        &hints,
+        30i32,
+    );
+    let id: u32 = proxy.call("Notify", &args).await.unwrap();
+    let replacement_args = (
+        "test",
+        id,
+        "",
+        "updated",
+        "body",
+        actions.as_slice(),
+        &hints,
+        30i32,
+    );
+    let replacement_id: u32 = proxy.call("Notify", &replacement_args).await.unwrap();
+    assert_eq!(replacement_id, id);
+    assert_eq!(
+        server_service
+            .notification(id)
+            .unwrap()
+            .input
+            .actions
+            .first()
+            .unwrap()
+            .key,
+        "open"
+    );
+    let control = Proxy::new(
+        &client,
+        "org.freedesktop.Notifications",
+        OBJECT_PATH,
+        "org.lumen.Notifications.Control1",
+    )
+    .await
+    .unwrap();
+    assert!(
+        control
+            .call::<_, _, bool>("Presented", &(id,))
+            .await
+            .is_err()
+    );
+
+    let odd_actions = vec!["missing-label".to_owned()];
+    let bad_args = (
+        "test",
+        0u32,
+        "",
+        "summary",
+        "body",
+        odd_actions.as_slice(),
+        &hints,
+        0i32,
+    );
+    assert!(proxy.call::<_, _, u32>("Notify", &bad_args).await.is_err());
+    let bad_timeout = (
+        "test",
+        0u32,
+        "",
+        "summary",
+        "body",
+        &[] as &[String],
+        &hints,
+        -2i32,
+    );
+    assert!(
+        proxy
+            .call::<_, _, u32>("Notify", &bad_timeout)
+            .await
+            .is_err()
+    );
+
+    let mut urgency_hints = HashMap::<String, OwnedValue>::new();
+    urgency_hints.insert("urgency".into(), OwnedValue::from(true));
+    let bad_hint = (
+        "test",
+        0u32,
+        "",
+        "summary",
+        "body",
+        &[] as &[String],
+        &urgency_hints,
+        0i32,
+    );
+    assert!(proxy.call::<_, _, u32>("Notify", &bad_hint).await.is_err());
+
+    let unknown_hints = (0..65)
+        .map(|index| (format!("unknown-{index}"), OwnedValue::from(true)))
+        .collect::<HashMap<_, _>>();
+    let too_many_hints = (
+        "test",
+        0u32,
+        "",
+        "too many hints",
+        "body",
+        &[] as &[String],
+        &unknown_hints,
+        0i32,
+    );
+    assert!(
+        proxy
+            .call::<_, _, u32>("Notify", &too_many_hints)
+            .await
+            .is_err()
+    );
+    let one_unknown_hint = HashMap::<String, OwnedValue>::from([(
+        "unsupported-extension".into(),
+        OwnedValue::from(true),
+    )]);
+    let unsupported_hint_args = (
+        "test",
+        0u32,
+        "",
+        "unknown hint",
+        "ignored",
+        &[] as &[String],
+        &one_unknown_hint,
+        0i32,
+    );
+    assert!(
+        proxy
+            .call::<_, _, u32>("Notify", &unsupported_hint_args)
+            .await
+            .is_ok()
+    );
+    let wrong_activation_type =
+        HashMap::<String, OwnedValue>::from([("activation-token".into(), OwnedValue::from(true))]);
+    let malformed_activation = (
+        "test",
+        0u32,
+        "",
+        "bad activation",
+        "body",
+        &[] as &[String],
+        &wrong_activation_type,
+        0i32,
+    );
+    assert!(
+        proxy
+            .call::<_, _, u32>("Notify", &malformed_activation)
+            .await
+            .is_err()
+    );
+    let valid_activation = HashMap::<String, OwnedValue>::from([(
+        "activation-token".into(),
+        OwnedValue::try_from(zbus::zvariant::Value::from("token".to_owned())).unwrap(),
+    )]);
+    let activation_args = (
+        "test",
+        0u32,
+        "",
+        "activation",
+        "body",
+        &[] as &[String],
+        &valid_activation,
+        0i32,
+    );
+    let activation_id: u32 = proxy.call("Notify", &activation_args).await.unwrap();
+    assert_eq!(
+        server_service
+            .notification(activation_id)
+            .unwrap()
+            .input
+            .activation_token
+            .as_deref(),
+        Some("token")
+    );
+
+    let image_payload =
+        zbus::zvariant::Structure::from((1i32, 1i32, 3i32, false, 8i32, 3i32, vec![0u8; 2]));
+    let mut malformed_image_hints = HashMap::<String, OwnedValue>::new();
+    malformed_image_hints.insert(
+        "image-data".into(),
+        OwnedValue::try_from(zbus::zvariant::Value::Structure(image_payload)).unwrap(),
+    );
+    let malformed_image = (
+        "test",
+        0u32,
+        "",
+        "summary",
+        "body",
+        &[] as &[String],
+        &malformed_image_hints,
+        0i32,
+    );
+    assert!(
+        proxy
+            .call::<_, _, u32>("Notify", &malformed_image)
+            .await
+            .is_err()
+    );
+
+    let valid_image =
+        zbus::zvariant::Structure::from((1i32, 1i32, 3i32, false, 8i32, 3i32, vec![0u8; 3]));
+    let mut valid_image_hints = HashMap::<String, OwnedValue>::new();
+    valid_image_hints.insert(
+        "image-data".into(),
+        OwnedValue::try_from(zbus::zvariant::Value::Structure(valid_image)).unwrap(),
+    );
+    let image_args = (
+        "test",
+        0u32,
+        "",
+        "image",
+        "body",
+        &[] as &[String],
+        &valid_image_hints,
+        0i32,
+    );
+    let image_id: u32 = proxy.call("Notify", &image_args).await.unwrap();
+    let retained_image = server_service
+        .notification(image_id)
+        .unwrap()
+        .input
+        .image
+        .unwrap();
+    assert_eq!(
+        (
+            retained_image.width,
+            retained_image.height,
+            retained_image.rowstride,
+            retained_image.has_alpha,
+            retained_image.bits_per_sample,
+            retained_image.channels,
+            retained_image.bytes,
+        ),
+        (1, 1, 3, false, 8, 3, vec![0u8; 3])
+    );
+    let _: () = proxy.call("CloseNotification", &(image_id,)).await.unwrap();
+    let close_signal = tokio::time::timeout(Duration::from_secs(2), closed.next())
+        .await
+        .unwrap()
+        .unwrap();
+    let close: (u32, u32) = close_signal.body().deserialize().unwrap();
+    assert_eq!(close, (image_id, 3));
+
+    let invalid_markup = (
+        "test",
+        0u32,
+        "",
+        "summary",
+        "<script>unsafe</script>",
+        &[] as &[String],
+        &hints,
+        0i32,
+    );
+    assert!(
+        proxy
+            .call::<_, _, u32>("Notify", &invalid_markup)
+            .await
+            .is_err()
+    );
+
+    let disconnected = zbus::connection::Builder::address(address.as_str())
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    let disconnected_proxy = Proxy::new(
+        &disconnected,
+        "org.freedesktop.Notifications",
+        OBJECT_PATH,
+        "org.freedesktop.Notifications",
+    )
+    .await
+    .unwrap();
+    let owned_by_primary_args = (
+        "primary",
+        0u32,
+        "",
+        "primary notification",
+        "must survive other owner",
+        &[] as &[String],
+        &hints,
+        0i32,
+    );
+    let primary_id: u32 = proxy.call("Notify", &owned_by_primary_args).await.unwrap();
+    let owned_args = (
+        "sender",
+        primary_id,
+        "",
+        "owner",
+        "close",
+        &[] as &[String],
+        &hints,
+        0i32,
+    );
+    let owned_id: u32 = disconnected_proxy
+        .call("Notify", &owned_args)
+        .await
+        .unwrap();
+    assert_ne!(owned_id, primary_id);
+    let _: () = disconnected_proxy
+        .call("CloseNotification", &(primary_id,))
+        .await
+        .unwrap();
+    assert!(server_service.notification(primary_id).is_some());
+    drop(disconnected_proxy);
+    drop(disconnected);
+    let owner_closed_signal = tokio::time::timeout(Duration::from_secs(2), closed.next())
+        .await
+        .unwrap()
+        .unwrap();
+    let owner_closed: (u32, u32) = owner_closed_signal.body().deserialize().unwrap();
+    assert_eq!(owner_closed, (owned_id, 4));
+    assert!(server_service.notification(primary_id).is_some());
+}

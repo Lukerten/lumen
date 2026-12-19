@@ -1,0 +1,290 @@
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::{Arc, Mutex},
+};
+
+use notify::{Action, CloseReason, NotificationInput, NotificationStore, Urgency, validate_image};
+use zbus::{fdo, interface, message::Header, object_server::SignalEmitter, zvariant::OwnedValue};
+
+pub const OBJECT_PATH: &str = "/org/freedesktop/Notifications";
+const MAX_HINT_COUNT: usize = 64;
+
+#[derive(Clone)]
+pub struct Notifications {
+    store: Arc<Mutex<NotificationStore>>,
+}
+
+impl Notifications {
+    pub fn new() -> Self {
+        Self {
+            store: Arc::new(Mutex::new(NotificationStore::default())),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn notification(&self, id: u32) -> Option<notify::Notification> {
+        self.store.lock().ok()?.get(id).cloned()
+    }
+}
+
+#[interface(name = "org.freedesktop.Notifications")]
+impl Notifications {
+    async fn notify(
+        &self,
+        app_name: String,
+        replaces_id: u32,
+        app_icon: String,
+        summary: String,
+        body: String,
+        actions: Vec<String>,
+        mut hints: HashMap<String, OwnedValue>,
+        expire_timeout: i32,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<u32> {
+        if hints.len() > MAX_HINT_COUNT {
+            return Err(fdo::Error::InvalidArgs(
+                "too many notification hints".into(),
+            ));
+        }
+        if actions.len() % 2 != 0 {
+            return Err(fdo::Error::InvalidArgs(
+                "actions must contain key/label pairs".into(),
+            ));
+        }
+        let actions = actions
+            .chunks_exact(2)
+            .map(|p| Action {
+                key: p[0].clone(),
+                label: p[1].clone(),
+            })
+            .collect();
+        let urgency = parse_urgency(&hints)?;
+        validate_boolean_hints(&hints)?;
+        let activation_token = parse_string_hint(&hints, "activation-token")?;
+        let image = parse_image_hint(&mut hints)?;
+        let normalized_hints = parse_string_hints(&hints)?;
+        let sender = header
+            .sender()
+            .ok_or_else(|| fdo::Error::InvalidArgs("missing sender".into()))?
+            .to_string();
+        let app_name_for_log = app_name.clone();
+        let urgency_for_log = urgency;
+        let (id, event) = self
+            .lock()?
+            .notify(
+                sender,
+                replaces_id,
+                NotificationInput {
+                    app_name,
+                    app_icon,
+                    summary,
+                    body,
+                    actions,
+                    urgency,
+                    expire_timeout,
+                    image,
+                    hints: normalized_hints,
+                    activation_token,
+                },
+            )
+            .map_err(|error| fdo::Error::InvalidArgs(error.to_string()))?;
+        crate::verbose_log(format_args!(
+            "notification {event:?} id={id} app={app_name_for_log:?} urgency={urgency_for_log:?}"
+        ));
+        Ok(id)
+    }
+
+    async fn close_notification(
+        &self,
+        id: u32,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+        #[zbus(header)] header: Header<'_>,
+    ) -> fdo::Result<()> {
+        let sender = header
+            .sender()
+            .ok_or_else(|| fdo::Error::InvalidArgs("missing sender".into()))?;
+        let transition =
+            self.lock()?
+                .close_for_sender(id, sender.as_str(), CloseReason::ClosedByCall);
+        if let Some((_notification, event)) = transition {
+            crate::verbose_log(format_args!("notification closed id={id} reason={event:?}"));
+            Self::notification_closed(&emitter, id, close_event_reason(&event)).await?;
+        }
+        Ok(())
+    }
+
+    fn get_capabilities(&self) -> Vec<String> {
+        vec!["body".into(), "body-markup".into()]
+    }
+    fn get_server_information(&self) -> (String, String, String, String) {
+        (
+            "Lumen notifyd".into(),
+            "Lumen".into(),
+            env!("CARGO_PKG_VERSION").into(),
+            "1.2".into(),
+        )
+    }
+
+    #[zbus(signal)]
+    async fn notification_closed(
+        emitter: &SignalEmitter<'_>,
+        id: u32,
+        reason: u32,
+    ) -> zbus::Result<()>;
+    #[zbus(signal)]
+    async fn action_invoked(
+        emitter: &SignalEmitter<'_>,
+        id: u32,
+        action_key: &str,
+    ) -> zbus::Result<()>;
+}
+
+fn parse_urgency(hints: &HashMap<String, OwnedValue>) -> fdo::Result<Urgency> {
+    let Some(value) = hints.get("urgency") else {
+        return Ok(Urgency::default());
+    };
+    let value = u8::try_from(value).map_err(|_| invalid_hint("urgency must be a byte"))?;
+    Urgency::from_hint(value).ok_or_else(|| invalid_hint("urgency must be 0, 1, or 2"))
+}
+
+fn parse_string_hint(
+    hints: &HashMap<String, OwnedValue>,
+    name: &str,
+) -> fdo::Result<Option<String>> {
+    hints
+        .get(name)
+        .map(|value| {
+            String::try_from(value.clone())
+                .map_err(|_| invalid_hint(&format!("{name} must be a string")))
+        })
+        .transpose()
+}
+
+fn parse_string_hints(
+    hints: &HashMap<String, OwnedValue>,
+) -> fdo::Result<BTreeMap<String, String>> {
+    const STRING_HINTS: &[&str] = &[
+        "desktop-entry",
+        "category",
+        "sound-name",
+        "sound-file",
+        "image-path",
+        "image_path",
+        "x-canonical-private-synchronous",
+        "x-canonical-synchronous",
+    ];
+    STRING_HINTS
+        .iter()
+        .filter_map(|name| {
+            hints.get(*name).map(|value| {
+                String::try_from(value.clone())
+                    .map(|text| ((*name).to_owned(), text))
+                    .map_err(|_| invalid_hint(&format!("{name} must be a string")))
+            })
+        })
+        .collect()
+}
+
+fn validate_boolean_hints(hints: &HashMap<String, OwnedValue>) -> fdo::Result<()> {
+    for name in [
+        "suppress-sound",
+        "transient",
+        "resident",
+        "action-icons",
+        "x-canonical-private-icon-only",
+        "x-canonical-private-suppress-sound",
+    ] {
+        if let Some(value) = hints.get(name) {
+            bool::try_from(value)
+                .map_err(|_| invalid_hint(&format!("{name} must be a boolean")))?;
+        }
+    }
+    Ok(())
+}
+
+fn parse_image_hint(
+    hints: &mut HashMap<String, OwnedValue>,
+) -> fdo::Result<Option<notify::ImageData>> {
+    if hints.contains_key("image-data") && hints.contains_key("image_data") {
+        return Err(invalid_hint("provide only one image-data hint"));
+    }
+    let value = hints
+        .remove("image-data")
+        .or_else(|| hints.remove("image_data"));
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let structure = zbus::zvariant::Structure::try_from(value)
+        .map_err(|_| invalid_hint("image-data must have signature (iiibiiay)"))?;
+    let mut fields = structure.into_fields();
+    if fields.len() != 7 {
+        return Err(invalid_hint("image-data must have seven fields"));
+    }
+    let read_i32 = |index: usize| {
+        i32::try_from(fields[index].clone()).map_err(|_| invalid_hint("invalid image-data field"))
+    };
+    let width = read_i32(0)?;
+    let height = read_i32(1)?;
+    let rowstride = read_i32(2)?;
+    let has_alpha =
+        bool::try_from(fields[3].clone()).map_err(|_| invalid_hint("invalid image alpha flag"))?;
+    let bits = read_i32(4)?;
+    let channels = read_i32(5)?;
+    let byte_value = fields
+        .pop()
+        .ok_or_else(|| invalid_hint("image data missing"))?;
+    let zbus::zvariant::Value::Array(byte_array) = byte_value else {
+        return Err(invalid_hint("image bytes must be ay"));
+    };
+    if byte_array.len() > notify::MAX_IMAGE_BYTES {
+        return Err(invalid_hint("image payload exceeds the size limit"));
+    }
+    let bytes = Vec::<u8>::try_from(zbus::zvariant::Value::Array(byte_array))
+        .map_err(|_| invalid_hint("image bytes must be ay"))?;
+    validate_image(width, height, rowstride, has_alpha, bits, channels, &bytes)
+        .map(Some)
+        .map_err(|error| invalid_hint(&error.to_string()))
+}
+
+fn invalid_hint(message: &str) -> fdo::Error {
+    fdo::Error::InvalidArgs(message.to_owned())
+}
+
+impl Notifications {
+    pub fn lock(&self) -> fdo::Result<std::sync::MutexGuard<'_, NotificationStore>> {
+        self.store
+            .lock()
+            .map_err(|_| fdo::Error::Failed("notification state unavailable".into()))
+    }
+    pub async fn close_sender(
+        &self,
+        connection: &zbus::Connection,
+        sender: &str,
+    ) -> zbus::Result<()> {
+        let removed = self
+            .store
+            .lock()
+            .map_err(|_| fdo::Error::Failed("notification state unavailable".into()))?
+            .close_sender(sender);
+        let interface = connection
+            .object_server()
+            .interface::<_, Self>(OBJECT_PATH)
+            .await?;
+        let emitter = interface.signal_emitter();
+        for (item, event) in removed {
+            crate::verbose_log(format_args!(
+                "notification closed id={} sender={sender} reason={event:?}",
+                item.id
+            ));
+            Self::notification_closed(&emitter, item.id, close_event_reason(&event)).await?;
+        }
+        Ok(())
+    }
+}
+
+fn close_event_reason(event: &notify::NotificationEvent) -> u32 {
+    match event {
+        notify::NotificationEvent::Closed { reason, .. } => *reason as u32,
+        _ => CloseReason::Undefined as u32,
+    }
+}

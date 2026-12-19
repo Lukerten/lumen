@@ -1,0 +1,10 @@
+[package]
+name = "notifyd"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+notify = { path = "../../crates/notify" }
+tokio = { workspace = true, features = ["time"] }
+zbus.workspace = true
+futures-util = "0.3"
