@@ -7,5 +7,4 @@ pub enum NotificationEvent {
     Ready { id: u32 },
     Presented { id: u32 },
     Closed { id: u32, reason: CloseReason },
-    ActionInvoked { id: u32, key: String },
 }

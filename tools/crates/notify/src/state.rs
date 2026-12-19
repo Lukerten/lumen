@@ -87,13 +87,20 @@ impl NotificationStore {
         &mut self,
         id: u32,
         now: Instant,
+        default_timeout_ms: u32,
     ) -> Option<(Option<Deadline>, NotificationEvent)> {
         let item = self.items.get_mut(&id)?;
         if item.lifecycle != Lifecycle::Ready {
             return None;
         }
         item.lifecycle = Lifecycle::Presented;
-        let deadline = for_timeout(item.input.expire_timeout, now, item.generation);
+        let deadline = for_timeout(
+            item.input.expire_timeout,
+            item.input.urgency,
+            default_timeout_ms,
+            now,
+            item.generation,
+        );
         item.deadline = deadline.map(|value| value.at);
         Some((deadline, NotificationEvent::Presented { id }))
     }
@@ -117,12 +124,14 @@ impl NotificationStore {
         }
         self.close(id, reason)
     }
-    pub fn invoke_action(&self, id: u32, key: &str) -> Option<NotificationEvent> {
-        self.can_invoke_action(id, key)
-            .then(|| NotificationEvent::ActionInvoked {
-                id,
-                key: key.to_owned(),
-            })
+    pub fn invoke_action(&self, id: u32, key: &str) -> Option<bool> {
+        let notification = self.items.get(&id)?;
+        notification
+            .input
+            .actions
+            .iter()
+            .any(|action| action.key == key)
+            .then_some(notification.input.resident)
     }
     pub fn close_sender(&mut self, sender: &str) -> Vec<(Notification, NotificationEvent)> {
         let ids = self
@@ -150,11 +159,6 @@ impl NotificationStore {
         }
         self.close(id, CloseReason::Expired)
     }
-    pub fn can_invoke_action(&self, id: u32, key: &str) -> bool {
-        self.items
-            .get(&id)
-            .is_some_and(|item| item.input.actions.iter().any(|action| action.key == key))
-    }
     pub fn get(&self, id: u32) -> Option<&Notification> {
         self.items.get(&id)
     }
@@ -166,7 +170,8 @@ impl NotificationStore {
     }
 
     pub fn popup_snapshot(&self) -> Vec<NotificationSnapshot> {
-        self.active()
+        let mut notifications = self
+            .active()
             .filter(|notification| {
                 matches!(
                     notification.lifecycle,
@@ -174,7 +179,11 @@ impl NotificationStore {
                 )
             })
             .map(NotificationSnapshot::from)
-            .collect()
+            .collect::<Vec<_>>();
+        notifications.sort_by_key(|notification| {
+            (notification.urgency != Urgency::Critical, notification.id)
+        });
+        notifications
     }
 }
 
@@ -190,6 +199,7 @@ mod tests {
             body: String::new(),
             actions: vec![],
             urgency,
+            resident: false,
             expire_timeout: timeout,
             image: None,
             hints: Default::default(),
@@ -201,13 +211,56 @@ mod tests {
         let mut store = NotificationStore::default();
         let (id, _) = store.notify(":1.2", 0, input(Urgency::Normal, 1)).unwrap();
         let old = store.get(id).unwrap().generation;
-        assert!(store.presented(id, Instant::now()).is_some());
+        assert!(store.presented(id, Instant::now(), 5_000).is_some());
         store.notify(":1.2", id, input(Urgency::Normal, 0)).unwrap();
         assert!(
             store
                 .expire(id, old, Instant::now() + Duration::from_secs(1))
                 .is_none()
         );
+    }
+
+    #[test]
+    fn default_timeout_uses_ui_configuration_and_critical_notifications_do_not_expire() {
+        let now = Instant::now();
+        let mut store = NotificationStore::default();
+        let (normal_id, _) = store.notify(":1.2", 0, input(Urgency::Normal, -1)).unwrap();
+        let (deadline, _) = store.presented(normal_id, now, 7_000).unwrap();
+        assert_eq!(deadline.unwrap().at, now + Duration::from_secs(7));
+
+        let (critical_id, _) = store
+            .notify(":1.2", 0, input(Urgency::Critical, -1))
+            .unwrap();
+        let (deadline, _) = store.presented(critical_id, now, 7_000).unwrap();
+        assert!(deadline.is_none());
+
+        let (timed_critical_id, _) = store
+            .notify(":1.2", 0, input(Urgency::Critical, 1_000))
+            .unwrap();
+        let (deadline, _) = store.presented(timed_critical_id, now, 7_000).unwrap();
+        assert!(deadline.is_none());
+    }
+
+    #[test]
+    fn action_invocation_reports_whether_notification_is_resident() {
+        let mut store = NotificationStore::default();
+        let mut normal = input(Urgency::Normal, 0);
+        normal.actions.push(crate::Action {
+            key: "open".into(),
+            label: "Open".into(),
+        });
+        let (normal_id, _) = store.notify(":1.2", 0, normal).unwrap();
+        assert_eq!(store.invoke_action(normal_id, "open"), Some(false));
+        assert_eq!(store.invoke_action(normal_id, "missing"), None);
+
+        let mut resident = input(Urgency::Normal, 0);
+        resident.resident = true;
+        resident.actions.push(crate::Action {
+            key: "open".into(),
+            label: "Open".into(),
+        });
+        let (resident_id, _) = store.notify(":1.2", 0, resident).unwrap();
+        assert_eq!(store.invoke_action(resident_id, "open"), Some(true));
     }
     #[test]
     fn replacement_requires_same_sender() {
@@ -220,6 +273,25 @@ mod tests {
                 .0,
             id
         );
+    }
+
+    #[test]
+    fn held_notifications_can_be_replaced_and_closed_before_display() {
+        let mut store = NotificationStore::default();
+        store.set_zen(true);
+        let (id, _) = store.notify(":1.2", 0, input(Urgency::Normal, 0)).unwrap();
+        let mut replacement = input(Urgency::Normal, 0);
+        replacement.summary = "updated".into();
+
+        let (replacement_id, event) = store.notify(":1.2", id, replacement).unwrap();
+        assert_eq!(replacement_id, id);
+        assert_eq!(event, NotificationEvent::Replaced { id });
+        assert_eq!(store.get(id).unwrap().lifecycle, Lifecycle::Held);
+        assert!(store.popup_snapshot().is_empty());
+
+        assert!(store.close(id, CloseReason::Dismissed).is_some());
+        assert!(store.get(id).is_none());
+        assert!(store.popup_snapshot().is_empty());
     }
     #[test]
     fn zen_holds_then_releases_and_sender_close_scopes() {
@@ -247,7 +319,7 @@ mod tests {
         assert_eq!(added, NotificationEvent::Added { id });
         let (_, replaced) = store.notify(":1.2", id, input(Urgency::Normal, 0)).unwrap();
         assert_eq!(replaced, NotificationEvent::Replaced { id });
-        let (_, presented) = store.presented(id, Instant::now()).unwrap();
+        let (_, presented) = store.presented(id, Instant::now(), 5_000).unwrap();
         assert_eq!(presented, NotificationEvent::Presented { id });
         let (_, closed) = store.close(id, CloseReason::Dismissed).unwrap();
         assert_eq!(
@@ -264,14 +336,20 @@ mod tests {
         let mut store = NotificationStore::default();
         store.set_zen(true);
         let (held_id, _) = store.notify(":1.2", 0, input(Urgency::Normal, 0)).unwrap();
-        assert!(store.popup_snapshot().is_empty());
+        let (critical_id, _) = store
+            .notify(":1.2", 0, input(Urgency::Critical, 0))
+            .unwrap();
+        let snapshot = store.popup_snapshot();
+        assert_eq!(snapshot.len(), 1);
+        assert_eq!(snapshot[0].id, critical_id);
 
         store.set_zen(false);
         let snapshot = store.popup_snapshot();
-        assert_eq!(snapshot.len(), 1);
-        assert_eq!(snapshot[0].id, held_id);
-        assert_eq!(snapshot[0].lifecycle, Lifecycle::Ready);
-        let json = serde_json::to_value(&snapshot[0]).unwrap();
+        assert_eq!(snapshot.len(), 2);
+        assert_eq!(snapshot[0].id, critical_id);
+        assert_eq!(snapshot[1].id, held_id);
+        assert_eq!(snapshot[1].lifecycle, Lifecycle::Ready);
+        let json = serde_json::to_value(&snapshot[1]).unwrap();
         assert_eq!(json["appName"], "test");
         assert_eq!(json["expireTimeout"], 0);
     }

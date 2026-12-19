@@ -1,5 +1,7 @@
 use crate::Urgency;
-use serde::Serialize;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+use serde::{Serialize, Serializer};
 use std::collections::BTreeMap;
 
 pub const MAX_TEXT_BYTES: usize = 64 * 1024;
@@ -14,8 +16,7 @@ pub struct Action {
     pub label: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImageData {
     pub width: i32,
     pub height: i32,
@@ -26,6 +27,35 @@ pub struct ImageData {
     pub bytes: Vec<u8>,
 }
 
+impl Serialize for ImageData {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        validate_image_data(self).map_err(serde::ser::Error::custom)?;
+        let row_bytes = self.width as usize * self.channels as usize;
+        let mut pixels = Vec::with_capacity(row_bytes * self.height as usize);
+        for row in self.bytes.chunks_exact(self.rowstride as usize) {
+            pixels.extend_from_slice(&row[..row_bytes]);
+        }
+
+        let mut png = Vec::new();
+        PngEncoder::new(&mut png)
+            .write_image(
+                &pixels,
+                self.width as u32,
+                self.height as u32,
+                if self.has_alpha {
+                    ExtendedColorType::Rgba8
+                } else {
+                    ExtendedColorType::Rgb8
+                },
+            )
+            .map_err(serde::ser::Error::custom)?;
+        serializer.serialize_str(&format!("data:image/png;base64,{}", STANDARD.encode(png)))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotificationInput {
     pub app_name: String,
@@ -34,6 +64,7 @@ pub struct NotificationInput {
     pub body: String,
     pub actions: Vec<Action>,
     pub urgency: Urgency,
+    pub resident: bool,
     pub expire_timeout: i32,
     pub image: Option<ImageData>,
     pub hints: BTreeMap<String, String>,
@@ -70,6 +101,9 @@ impl NotificationInput {
             .is_some_and(|image| image.bytes.len() > MAX_IMAGE_BYTES)
         {
             return Err(ValidationError::ImageTooLarge);
+        }
+        if let Some(image) = &self.image {
+            validate_image_data(image)?;
         }
         Ok(())
     }
@@ -158,20 +192,7 @@ pub fn validate_image(
     channels: i32,
     bytes: &[u8],
 ) -> Result<ImageData, ValidationError> {
-    if width <= 0
-        || height <= 0
-        || width > MAX_IMAGE_DIMENSION
-        || height > MAX_IMAGE_DIMENSION
-        || bits != 8
-        || ![3, 4].contains(&channels)
-        || has_alpha != (channels == 4)
-        || rowstride < width.saturating_mul(channels)
-        || (rowstride as usize).saturating_mul(height as usize) != bytes.len()
-        || bytes.len() > MAX_IMAGE_BYTES
-    {
-        return Err(ValidationError::InvalidImage);
-    }
-    Ok(ImageData {
+    let image = ImageData {
         width,
         height,
         rowstride,
@@ -179,7 +200,35 @@ pub fn validate_image(
         bits_per_sample: bits,
         channels,
         bytes: bytes.to_vec(),
-    })
+    };
+    validate_image_data(&image)?;
+    Ok(image)
+}
+
+fn validate_image_data(image: &ImageData) -> Result<(), ValidationError> {
+    let ImageData {
+        width,
+        height,
+        rowstride,
+        has_alpha,
+        bits_per_sample: bits,
+        channels,
+        bytes,
+    } = image;
+    if *width <= 0
+        || *height <= 0
+        || *width > MAX_IMAGE_DIMENSION
+        || *height > MAX_IMAGE_DIMENSION
+        || *bits != 8
+        || ![3, 4].contains(channels)
+        || *has_alpha != (*channels == 4)
+        || *rowstride < width.saturating_mul(*channels)
+        || (*rowstride as usize).saturating_mul(*height as usize) != bytes.len()
+        || bytes.len() > MAX_IMAGE_BYTES
+    {
+        return Err(ValidationError::InvalidImage);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -197,6 +246,29 @@ mod tests {
             validate_image(MAX_IMAGE_DIMENSION + 1, 1, 12, false, 8, 3, &[0; 12]),
             Err(ValidationError::InvalidImage)
         );
+    }
+
+    #[test]
+    fn image_serializes_as_png_data_uri_and_discards_row_padding() {
+        let image = ImageData {
+            width: 1,
+            height: 2,
+            rowstride: 4,
+            has_alpha: false,
+            bits_per_sample: 8,
+            channels: 3,
+            bytes: vec![255, 0, 0, 99, 0, 255, 0, 99],
+        };
+        let uri = serde_json::to_value(&image).unwrap();
+        let encoded = uri
+            .as_str()
+            .unwrap()
+            .strip_prefix("data:image/png;base64,")
+            .unwrap();
+        let png = STANDARD.decode(encoded).unwrap();
+        let decoded = image::load_from_memory(&png).unwrap().to_rgb8();
+        assert_eq!(decoded.dimensions(), (1, 2));
+        assert_eq!(decoded.as_raw(), &[255, 0, 0, 0, 255, 0]);
     }
 
     #[test]
