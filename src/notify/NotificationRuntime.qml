@@ -12,12 +12,18 @@ Item {
     width: 0
     height: 0
 
-    readonly property var notifications: notificationModel
+    readonly property var popupModel: notificationModel
+    readonly property int popupLimit: Math.max(0, Config.notificationsMaxVisible)
+    readonly property int popupOverflowCount: Math.max(0, popupItems.length - popupLimit)
+    property var popupItems: []
     property var activeItems: []
     property var historyItems: []
     readonly property var centerItems: activeItems.concat(historyItems)
     property bool zen: false
     property bool connected: false
+
+    onPopupItemsChanged: updatePopupModel()
+    onPopupLimitChanged: updatePopupModel()
 
     function toggleZen() {
         if (connected)
@@ -62,34 +68,41 @@ Item {
             return;
 
         zen = snapshot.zen === true;
-        activeItems = snapshot.notifications.concat(snapshot.held ?? []);
+        activeItems = snapshot.notifications.concat(snapshot.held ?? [], snapshot.retained ?? []);
         historyItems = snapshot.history ?? [];
         connected = true;
+        popupItems = snapshot.notifications;
+    }
 
-        for (let index = 0; index < snapshot.notifications.length; index++) {
-            const notification = snapshot.notifications[index];
-            let existing = -1;
-            for (let row = 0; row < notificationModel.count; row++) {
-                if (notificationModel.get(row).notificationId === notification.id) {
-                    existing = row;
-                    break;
-                }
-            }
+    function updatePopupModel() {
+        const visibleCount = Math.min(popupItems.length, popupLimit);
+        for (let index = 0; index < visibleCount; index++)
+            updatePopupRow(index, popupItems[index]);
+        if (notificationModel.count > visibleCount)
+            notificationModel.remove(visibleCount, notificationModel.count - visibleCount);
+    }
 
-            if (existing < 0) {
-                notificationModel.insert(index, {
-                    notificationId: notification.id,
-                    snapshotJson: JSON.stringify(notification)
-                });
-            } else {
-                if (existing !== index)
-                    notificationModel.move(existing, index, 1);
-                notificationModel.setProperty(index, "snapshotJson", JSON.stringify(notification));
-            }
+    function updatePopupRow(index, notification) {
+        const row = findPopupRow(notification.id, index);
+        const snapshotJson = JSON.stringify(notification);
+        if (row < 0) {
+            notificationModel.insert(index, {
+                notificationId: notification.id,
+                snapshotJson: snapshotJson
+            });
+            return;
         }
+        if (row !== index)
+            notificationModel.move(row, index, 1);
+        notificationModel.setProperty(index, "snapshotJson", snapshotJson);
+    }
 
-        while (notificationModel.count > snapshot.notifications.length)
-            notificationModel.remove(snapshot.notifications.length);
+    function findPopupRow(id, startIndex) {
+        for (let row = startIndex; row < notificationModel.count; row++) {
+            if (notificationModel.get(row).notificationId === id)
+                return row;
+        }
+        return -1;
     }
 
     ListModel {
@@ -115,7 +128,7 @@ Item {
             root.activeItems = [];
             root.historyItems = [];
             root.zen = false;
-            notificationModel.clear();
+            root.popupItems = [];
             if (Config.serviceEnable("notify"))
                 reconnect.start();
         }

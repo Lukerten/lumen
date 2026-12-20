@@ -9,6 +9,7 @@ Item {
 
     required property var notification
     required property var runtime
+    required property bool popupVisible
 
     readonly property bool urgent: notification.urgency === "critical"
     readonly property bool low: notification.urgency === "low"
@@ -34,12 +35,14 @@ Item {
     implicitWidth: Config.notificationsWidth
     implicitHeight: card.implicitHeight
 
-    Component.onCompleted: acknowledgeIfReady()
-    onNotificationChanged: acknowledgeIfReady()
-    onVisibleChanged: acknowledgeIfReady()
+    // The popup model can move or remove delegates while applying a snapshot.
+    Component.onCompleted: Qt.callLater(acknowledgeIfReady)
+    onNotificationChanged: Qt.callLater(acknowledgeIfReady)
+    onVisibleChanged: Qt.callLater(acknowledgeIfReady)
+    onPopupVisibleChanged: Qt.callLater(acknowledgeIfReady)
 
     function acknowledgeIfReady() {
-        if (root.visible && root.notification.lifecycle === "ready")
+        if (root.popupVisible && root.visible && root.notification.lifecycle === "ready")
             root.runtime.present(root.notification.id);
     }
 

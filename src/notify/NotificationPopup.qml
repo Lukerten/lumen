@@ -41,7 +41,7 @@ PanelWindow {
     }
 
     screen: root.targetScreen
-    visible: root.targetScreen !== null && runtime.notifications.count > 0
+    visible: root.targetScreen !== null && root.runtime.popupModel.count > 0
     focusable: true
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
@@ -80,17 +80,37 @@ PanelWindow {
         spacing: Config.notificationsSpacing
 
         Repeater {
-            model: root.runtime.notifications
+            model: root.runtime.popupModel
 
             delegate: NotificationCard {
-                required property int index
-                required property int notificationId
                 required property string snapshotJson
 
                 width: stack.width
-                visible: index < Config.notificationsMaxVisible
+                popupVisible: root.visible
                 notification: JSON.parse(snapshotJson)
                 runtime: root.runtime
+            }
+        }
+
+        Rectangle {
+            visible: root.runtime.popupOverflowCount > 0
+            width: stack.width
+            implicitHeight: overflowLabel.implicitHeight + 2 * Config.notificationsPadding
+            radius: Config.notificationsRounding
+            color: Theme.notificationsBackground
+            border.color: Theme.palette.base02
+
+            Text {
+                id: overflowLabel
+
+                anchors.centerIn: parent
+                width: parent.width - 2 * Config.notificationsPadding
+                text: qsTr("%n more in the notification center", "", root.runtime.popupOverflowCount)
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                color: Theme.notificationsColor
+                font.family: Config.fontFamily
+                font.pixelSize: Math.max(12, Config.fontSizeSmall)
             }
         }
     }
