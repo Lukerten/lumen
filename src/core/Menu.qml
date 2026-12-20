@@ -101,6 +101,7 @@ Item {
         onFinished: {
             root.closing = false;
             root.updateBarIntegration();
+            PopupCoordinator.release(root);
         }
     }
 
@@ -108,8 +109,10 @@ Item {
         if (root.barWindow === null || root.opened)
             return;
 
+        if (!PopupCoordinator.claim(root, () => root.open()))
+            return;
+
         closeAnimation.stop();
-        PopupCoordinator.claim(root);
         root.opened = true;
         root.closing = false;
         openAnimation.start();
@@ -121,7 +124,6 @@ Item {
 
         root.closing = true;
         root.opened = false;
-        PopupCoordinator.release(root);
         openAnimation.stop();
         closeAnimation.start();
     }
