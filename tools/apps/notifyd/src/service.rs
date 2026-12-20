@@ -111,7 +111,7 @@ impl Notifications {
             .ok_or_else(|| fdo::Error::InvalidArgs(format!("notification {id} is not ready")))?;
         drop(store);
         self.publish_change();
-        Ok(deadline)
+        Ok(Option::from(deadline))
     }
 
     pub fn expire(&self, id: u32, generation: u64) -> fdo::Result<bool> {

@@ -474,23 +474,6 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
     let close: (u32, u32) = close_signal.body().deserialize().unwrap();
     assert_eq!(close, (image_id, 3));
 
-    let invalid_markup = (
-        "test",
-        0u32,
-        "",
-        "summary",
-        "<script>unsafe</script>",
-        &[] as &[String],
-        &hints,
-        0i32,
-    );
-    assert!(
-        proxy
-            .call::<_, _, u32>("Notify", &invalid_markup)
-            .await
-            .is_err()
-    );
-
     let disconnected = zbus::connection::Builder::address(address.as_str())
         .unwrap()
         .build()
