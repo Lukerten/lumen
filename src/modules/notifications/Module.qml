@@ -1,5 +1,7 @@
 import QtQuick
 import "../../core"
+import "../../menus"
+import "../../notify"
 
 Text {
     id: root
@@ -7,7 +9,7 @@ Text {
     property string monitorName: ""
     property var style: ({})
 
-    text: "󰍡"
+    text: NotificationRuntime.zen ? "󱙍" : "󰍡"
     font.family: root.style.family
     font.pixelSize: root.style.pixelSize
     color: root.style.color
@@ -15,9 +17,19 @@ Text {
     height: Math.max(implicitHeight, 24)
     verticalAlignment: Text.AlignVCenter
 
+    Loader {
+        id: menu
+        active: Config.serviceEnable("notify")
+        sourceComponent: NotificationMenu {
+            screenName: root.monitorName
+        }
+    }
+
     ClickArea {
         anchors.fill: parent
         moduleName: "notifications"
-        accessibleName: "Notifications"
+        accessibleName: NotificationRuntime.zen ? "Notifications, Zen mode on" : "Notifications"
+        leftBuiltIn: () => menu.item?.toggle()
+        rightBuiltIn: () => NotificationRuntime.toggleZen()
     }
 }

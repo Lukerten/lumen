@@ -6,10 +6,6 @@ import "core"
 import "notify"
 
 ShellRoot {
-    NotificationRuntime {
-        id: notificationRuntime
-    }
-
     DockOverrides {
         id: dockOverrides
     }
@@ -28,7 +24,7 @@ ShellRoot {
     CalendarAppIpc {}
 
     NotificationPopup {
-        runtime: notificationRuntime
+        runtime: NotificationRuntime
         overrides: dockOverrides
     }
 

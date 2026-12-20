@@ -1,0 +1,47 @@
+{
+  "slug": "notification",
+  "config": {
+    "alignment": {
+      "type": "enum",
+      "values": ["left", "top", "right"],
+      "default": "right",
+      "description": "Screen edge for the notification drawer."
+    },
+    "height": {
+      "type": "enum",
+      "values": ["fit", "full"],
+      "default": "full",
+      "description": "Fit the active stacks or fill the available height."
+    },
+    "color": {
+      "type": "base16",
+      "default": null,
+      "description": "Notification menu text color."
+    },
+    "color-accent": {
+      "type": "base16",
+      "default": null,
+      "description": "Notification menu accent color."
+    },
+    "color-alt": {
+      "type": "base16",
+      "default": null,
+      "description": "Notification preview and timestamp color."
+    },
+    "background": {
+      "type": "base16",
+      "default": null,
+      "description": "Notification drawer background."
+    },
+    "background-accent": {
+      "type": "base16",
+      "default": null,
+      "description": "Notification card background."
+    },
+    "background-alt": {
+      "type": "base16",
+      "default": null,
+      "description": "Notification dividers and hover background."
+    }
+  }
+}

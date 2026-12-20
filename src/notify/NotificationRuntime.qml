@@ -1,3 +1,5 @@
+pragma Singleton
+
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -11,6 +13,21 @@ Item {
     height: 0
 
     readonly property var notifications: notificationModel
+    property var activeItems: []
+    property var historyItems: []
+    readonly property var centerItems: activeItems.concat(historyItems)
+    property bool zen: false
+    property bool connected: false
+
+    function toggleZen() {
+        if (connected)
+            run(["notifyctl", "zen", "toggle"]);
+    }
+
+    function clearItems(items) {
+        if (items.length)
+            run(["notifyctl", "clear"].concat(items.map(item => String(item.id))));
+    }
 
     function run(command) {
         Quickshell.execDetached(command);
@@ -22,6 +39,10 @@ Item {
 
     function dismiss(id) {
         run(["notifyctl", "dismiss", String(id)]);
+    }
+
+    function clear(id) {
+        run(["notifyctl", "clear", String(id)]);
     }
 
     function invokeAction(id, key) {
@@ -39,6 +60,11 @@ Item {
 
         if (snapshot.type !== "snapshot" || !Array.isArray(snapshot.notifications))
             return;
+
+        zen = snapshot.zen === true;
+        activeItems = snapshot.notifications.concat(snapshot.held ?? []);
+        historyItems = snapshot.history ?? [];
+        connected = true;
 
         for (let index = 0; index < snapshot.notifications.length; index++) {
             const notification = snapshot.notifications[index];
@@ -85,6 +111,10 @@ Item {
         }
 
         onExited: {
+            root.connected = false;
+            root.activeItems = [];
+            root.historyItems = [];
+            root.zen = false;
             notificationModel.clear();
             if (Config.serviceEnable("notify"))
                 reconnect.start();
