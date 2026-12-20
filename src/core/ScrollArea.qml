@@ -19,6 +19,24 @@ Item {
     implicitHeight: root.contentHeight
     clip: true
 
+    function scrollTo(position) {
+        flickable.cancelFlick();
+        flickable.contentY = Math.max(0, Math.min(position, root.contentHeight - flickable.height));
+    }
+
+    function scrollBy(distance) {
+        root.scrollTo(flickable.contentY + distance);
+    }
+
+    function reveal(item) {
+        const top = item.mapToItem(contentItem, 0, 0).y;
+        const bottom = top + item.height;
+        if (top < flickable.contentY || item.height > flickable.height)
+            root.scrollTo(top);
+        else if (bottom > flickable.contentY + flickable.height)
+            root.scrollTo(bottom - flickable.height);
+    }
+
     Flickable {
         id: flickable
 

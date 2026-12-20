@@ -8,6 +8,7 @@ Rectangle {
 
     required property var panel
     required property var entry
+    required property var scrollArea
     readonly property bool low: entry.urgency === "low"
     readonly property bool critical: entry.urgency === "critical"
     readonly property real pad: panel.em * (low ? 0.55 : 0.8)
@@ -33,10 +34,11 @@ Rectangle {
 
         Item {
             width: parent.width
-            height: Math.max(title.implicitHeight, age.implicitHeight)
+            height: Math.max(title.implicitHeight, age.implicitHeight, close.implicitHeight)
 
             Text {
                 id: title
+                anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(0, age.x - root.panel.em * (held.visible ? 1.5 : 0.5))
                 text: root.entry.summary || root.entry.appName
                 textFormat: Text.PlainText
@@ -73,12 +75,17 @@ Rectangle {
             NotificationButton {
                 id: close
                 panel: root.panel
+                scrollArea: root.scrollArea
                 anchors.right: parent.right
                 anchors.rightMargin: -root.pad * 0.6
                 anchors.verticalCenter: parent.verticalCenter
                 text: "×"
                 Accessible.name: "Clear " + title.text
-                onClicked: NotificationRuntime.clear(root.entry.id)
+                onClicked: {
+                    if (activeFocus)
+                        root.panel.focusList();
+                    NotificationRuntime.clear(root.entry.id);
+                }
             }
         }
 
@@ -102,6 +109,7 @@ Rectangle {
                 delegate: NotificationButton {
                     required property var modelData
                     panel: root.panel
+                    scrollArea: root.scrollArea
                     width: Math.min(implicitWidth, parent.width)
                     ink: root.panel.menuAccentColor
                     text: modelData.label.trim() || (modelData.key === "default" ? "Open" : modelData.key)

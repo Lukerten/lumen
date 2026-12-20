@@ -1,0 +1,206 @@
+import QtQuick
+import QtTest
+import Quickshell
+import "core"
+import "notify"
+import "modules/notifications" as Notifications
+
+ShellRoot {
+    FloatingWindow {
+        id: bar
+
+        property string monitorName: "test"
+        property bool docked: true
+        property var activeMenu: null
+        property bool integratedMenuOpen: false
+        property color integratedMenuSurface
+        property Item menuHostItem: host
+        property Item menuAnchorItem: trigger
+
+        implicitWidth: screen.width
+        implicitHeight: screen.height
+
+        Item {
+            id: host
+            anchors.fill: parent
+        }
+
+        Notifications.Module {
+            id: trigger
+            monitorName: bar.monitorName
+            style: ({
+                    family: "sans",
+                    pixelSize: 16,
+                    color: "white"
+                })
+        }
+
+        TestCase {
+            id: keys
+            when: false
+        }
+
+        Component.onCompleted: {
+            MenuPlacement.registerBar(bar);
+            Qt.callLater(run);
+        }
+
+        function check(condition, message) {
+            if (!condition)
+                throw new Error(message);
+        }
+
+        function find(item, name) {
+            if (item.Accessible.name === name || item.text === name && item.clicked !== undefined)
+                return item;
+            for (const child of item.children) {
+                const match = find(child, name);
+                if (match)
+                    return match;
+            }
+            return null;
+        }
+
+        function entry(id, appName) {
+            return {
+                id,
+                appName,
+                hints: {},
+                receivedAtMs: 1,
+                urgency: "normal",
+                summary: "Entry " + id,
+                body: "A test notification",
+                actions: []
+            };
+        }
+
+        function checkActivation(menu) {
+            const control = find(trigger, "Notifications");
+            menu.open();
+            keys.wait(20);
+            check(find(host, "Notification list").activeFocus, "Keyboard entry must focus the list");
+            keys.keyClick(Qt.Key_Tab, Qt.ShiftModifier);
+            keys.keyClick(Qt.Key_Tab, Qt.ShiftModifier);
+            check(control.activeFocus, "Shift+Tab must reach the bar control");
+            keys.keyClick(Qt.Key_Return);
+            check(!menu.opened, "Return must activate the bar control");
+            keys.keyClick(Qt.Key_Space);
+            check(menu.opened, "Space must activate the bar control");
+            keys.wait(20);
+            keys.keyClick(Qt.Key_Escape);
+            check(!menu.opened && control.activeFocus, "Escape must return focus to the bar control");
+        }
+
+        function checkGroupCancel(menu) {
+            menu.open();
+            keys.wait(20);
+            keys.keyClick(Qt.Key_Tab);
+            keys.keyClick(Qt.Key_Tab);
+            const group = find(host, "Clear group: Chat");
+            check(group.activeFocus && group.visualFocus, "Tab must expose a visible focus ring on Clear group");
+            keys.keyClick(Qt.Key_Space);
+            check(menu.clearRequest?.items.length === 2, "Group prompt must capture only the group's notifications");
+            const cancel = find(host, "Cancel");
+            check(cancel.activeFocus, "Confirmation must give Cancel initial focus");
+            keys.keyClick(Qt.Key_Tab);
+            check(find(host, "Clear 2 notifications").activeFocus, "Tab must reach the explicit confirmation");
+            keys.keyClick(Qt.Key_Tab);
+            check(cancel.activeFocus, "Tab must stay in the confirmation");
+            keys.keyClick(Qt.Key_Escape);
+            check(menu.clearRequest === null && group.activeFocus, "Escape must cancel and restore focus");
+        }
+
+        function checkGroupConfirm(menu) {
+            keys.keyClick(Qt.Key_Space);
+            keys.keyClick(Qt.Key_Tab);
+            keys.keyClick(Qt.Key_Space);
+            check(menu.clearRequest === null && find(host, "Notification list").activeFocus, "Group confirm must return focus to the list");
+        }
+
+        function checkPointerActions(menu) {
+            const control = find(trigger, "Notifications");
+            keys.mouseClick(control);
+            check(menu.opened, "Left click must still open the center");
+            keys.mouseClick(control, undefined, undefined, Qt.RightButton);
+            check(menu.opened, "Right click must not toggle the drawer");
+            keys.mouseClick(control, undefined, undefined, Qt.MiddleButton);
+            check(menu.opened, "Middle override must not toggle the drawer");
+            keys.mouseClick(control);
+            check(!menu.opened, "Left click must still close the center");
+        }
+
+        function checkLeftOverride(menu) {
+            Config.moduleDefaults.notifications["click-left"] = "notifyctl gesture left";
+            const control = find(trigger, "Notifications");
+            control.forceActiveFocus(Qt.TabFocusReason);
+            keys.keyClick(Qt.Key_Return);
+            keys.keyClick(Qt.Key_Space);
+            keys.mouseClick(control);
+            check(!menu.opened, "Keyboard and pointer must both honor a left-click override");
+            delete Config.moduleDefaults.notifications["click-left"];
+        }
+
+        function checkClearSnapshot(menu) {
+            menu.focusList();
+            keys.keyClick(Qt.Key_Tab, Qt.ShiftModifier);
+            check(find(host, "Clear all").activeFocus, "Clear all must be reachable");
+            keys.keyClick(Qt.Key_Space);
+            NotificationRuntime.activeItems = [entry(4, "Chat")].concat(NotificationRuntime.activeItems);
+            check(menu.clearRequest?.items.length === 3, "New arrivals must not expand the approved count");
+            keys.keyClick(Qt.Key_Tab);
+            keys.keyClick(Qt.Key_Space);
+            check(menu.clearRequest === null && find(host, "Notification list").activeFocus, "Confirm must return focus to the list");
+        }
+
+        function checkScroll(menu) {
+            NotificationRuntime.historyItems = Array.from({
+                length: 30
+            }, (_, index) => entry(10 + index, "Overflow"));
+            const list = find(host, "Notification list");
+            const first = find(host, "Collapse Overflow");
+            const last = find(host, "Clear Entry 10");
+            check(list.scrolling, "Test notifications must overflow the list");
+            keys.keyClick(Qt.Key_End);
+            check(first.mapToItem(list, 0, 0).y < 0, "End must scroll the focused list");
+            keys.keyClick(Qt.Key_Tab);
+            check(first.activeFocus && first.mapToItem(list, 0, 0).y >= 0, "Tab must reveal a focused group above the viewport");
+            last.forceActiveFocus(Qt.TabFocusReason);
+            const bottom = last.mapToItem(list, 0, last.height).y;
+            check(bottom <= list.height + 0.01, `Focused row must be revealed inside the viewport (${bottom} <= ${list.height})`);
+            keys.keyClick(Qt.Key_Space);
+            check(menu.clearRequest === null && list.activeFocus, "Individual clear must stay immediate and recover focus");
+        }
+
+        function checkUpdatedList(menu) {
+            keys.keyClick(Qt.Key_Tab);
+            check(find(host, "Collapse Overflow").activeFocus, "Tab must leave the list for its first group");
+            NotificationRuntime.historyItems = [];
+            keys.wait(20);
+            check(find(host, "Notification list").activeFocus, "Focus must return to the list when its focused group disappears");
+            keys.keyClick(Qt.Key_Escape);
+            check(!menu.opened, "Escape must still work after an update");
+        }
+
+        function run() {
+            try {
+                NotificationRuntime.connected = true;
+                NotificationRuntime.activeItems = [entry(3, "Chat"), entry(2, "Chat"), entry(1, "Calendar")];
+                const menu = MenuPlacement.menuForScreen("notification", monitorName);
+                checkPointerActions(menu);
+                checkActivation(menu);
+                checkLeftOverride(menu);
+                checkGroupCancel(menu);
+                checkGroupConfirm(menu);
+                checkClearSnapshot(menu);
+                checkScroll(menu);
+                checkUpdatedList(menu);
+                keys.wait(100);
+                console.log("notification keyboard checks passed");
+            } catch (error) {
+                console.error(error, error.stack);
+            } finally {
+                Qt.callLater(Qt.quit);
+            }
+        }
+    }
+}

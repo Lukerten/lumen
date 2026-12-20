@@ -1,6 +1,5 @@
 import QtQuick
 import "../../core"
-import "../../notify"
 import ".."
 
 Column {
@@ -8,7 +7,9 @@ Column {
 
     required property var panel
     required property var group
+    required property var scrollArea
     required property bool expanded
+    readonly property alias clearButton: clearGroup
     signal toggled
 
     spacing: panel.em * 0.55
@@ -20,6 +21,7 @@ Column {
         NotificationButton {
             id: heading
             panel: root.panel
+            scrollArea: root.scrollArea
             width: parent.width - clearGroup.width
             horizontalPadding: 0
             Accessible.name: (root.expanded ? "Collapse " : "Expand ") + root.group.name
@@ -81,10 +83,11 @@ Column {
         NotificationButton {
             id: clearGroup
             panel: root.panel
+            scrollArea: root.scrollArea
             anchors.right: parent.right
             text: "Clear group"
-            Accessible.name: "Clear all from " + root.group.name
-            onClicked: NotificationRuntime.clearItems(root.group.items)
+            Accessible.name: "Clear group: " + root.group.name
+            onClicked: root.panel.requestClear(root.group)
         }
     }
 
@@ -93,6 +96,7 @@ Column {
         delegate: NotificationEntry {
             required property var modelData
             panel: root.panel
+            scrollArea: root.scrollArea
             entry: modelData
             x: root.panel.em * 1.3
             width: Math.max(0, root.width - x)

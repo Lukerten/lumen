@@ -3,6 +3,7 @@ NotificationMenu 1.0 notification/NotificationMenu.qml
 NotificationStack 1.0 notification/NotificationStack.qml
 NotificationEntry 1.0 notification/NotificationEntry.qml
 NotificationButton 1.0 notification/NotificationButton.qml
+NotificationClearConfirmation 1.0 notification/NotificationClearConfirmation.qml
 CalendarMenu 1.0 calendar/CalendarMenu.qml
 CalendarOverviewData 1.0 calendar/CalendarOverviewData.qml
 CalendarOverviewHeader 1.0 calendar/CalendarOverviewHeader.qml
