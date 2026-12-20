@@ -1,6 +1,5 @@
-use crate::{NotificationInput, input::render_body};
+use crate::{Deadline, NotificationInput, input::render_body};
 use serde::Serialize;
-use std::time::Instant;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -28,6 +27,7 @@ pub enum Lifecycle {
     Held,
     Ready,
     Presented,
+    Retained,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +46,7 @@ pub struct Notification {
     pub sender: String,
     pub input: NotificationInput,
     pub lifecycle: Lifecycle,
-    pub deadline: Option<Instant>,
+    pub deadline: Option<Deadline>,
     pub generation: u64,
 }
 
@@ -54,6 +54,7 @@ pub struct Notification {
 #[serde(rename_all = "camelCase")]
 pub struct NotificationSnapshot {
     pub id: u32,
+    pub generation: String,
     pub received_at_ms: u64,
     pub app_name: String,
     pub app_icon: String,
@@ -71,6 +72,7 @@ impl From<&Notification> for NotificationSnapshot {
     fn from(notification: &Notification) -> Self {
         Self {
             id: notification.id,
+            generation: notification.generation.to_string(),
             received_at_ms: notification.received_at_ms,
             app_name: notification.input.app_name.clone(),
             app_icon: notification.input.app_icon.clone(),

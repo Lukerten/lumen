@@ -1,6 +1,7 @@
 use crate::{
     CloseReason, Deadline, Lifecycle, Notification, NotificationEvent, NotificationInput,
-    NotificationSnapshot, Urgency, ValidationError, deadline::for_timeout,
+    NotificationSnapshot, Urgency, ValidationError,
+    deadline::{PresentationEnd, for_presentation},
 };
 use std::{
     collections::BTreeMap,
@@ -19,6 +20,11 @@ impl NotificationStore {
     pub fn set_zen(&mut self, zen: bool) -> Vec<NotificationEvent> {
         self.zen = zen;
         if zen {
+            for item in self.items.values_mut().filter(|item| {
+                item.lifecycle == Lifecycle::Ready && item.input.urgency != Urgency::Critical
+            }) {
+                item.lifecycle = Lifecycle::Held;
+            }
             return Vec::new();
         }
         self.items
@@ -95,22 +101,35 @@ impl NotificationStore {
         id: u32,
         now: Instant,
         default_timeout_ms: u32,
-    ) -> Option<(Option<Deadline>, NotificationEvent)> {
+    ) -> Option<(Deadline, NotificationEvent)> {
         let item = self.items.get_mut(&id)?;
         if item.lifecycle != Lifecycle::Ready {
             return None;
         }
         item.lifecycle = Lifecycle::Presented;
-        let deadline = for_timeout(
+        let deadline = for_presentation(
             item.input.expire_timeout,
             item.input.urgency,
             default_timeout_ms,
             now,
             item.generation,
         );
-        item.deadline = deadline.map(|value| value.at);
+        item.deadline = Some(deadline);
         Some((deadline, NotificationEvent::Presented { id }))
     }
+
+    pub fn seen_in_center(&mut self, id: u32, generation: u64) -> bool {
+        let Some(item) = self.items.get_mut(&id) else {
+            return false;
+        };
+        if item.generation != generation || item.lifecycle == Lifecycle::Retained {
+            return false;
+        }
+        item.lifecycle = Lifecycle::Retained;
+        item.deadline = None;
+        true
+    }
+
     pub fn close(
         &mut self,
         id: u32,
@@ -163,29 +182,39 @@ impl NotificationStore {
             .filter_map(|id| self.close(id, CloseReason::Undefined))
             .collect()
     }
+    // Keep the existing daemon's expiry path until it handles popup retirement.
     pub fn expire(
         &mut self,
         id: u32,
         generation: u64,
         now: Instant,
     ) -> Option<(Notification, NotificationEvent)> {
-        let item = self.items.get(&id)?;
-        if item.generation != generation
-            || item.lifecycle != Lifecycle::Presented
-            || !item.deadline.is_some_and(|at| at <= now)
-        {
+        if self.items.get(&id)?.deadline?.end != PresentationEnd::Expire {
             return None;
         }
-        self.items.remove(&id).map(|notification| {
-            self.history.insert(id, notification.clone());
-            (
-                notification,
-                NotificationEvent::Closed {
-                    id,
-                    reason: CloseReason::Expired,
-                },
-            )
-        })
+        let event = self.finish_presentation(id, generation, now)?;
+        Some((self.history.get(&id)?.clone(), event))
+    }
+
+    pub fn finish_presentation(
+        &mut self,
+        id: u32,
+        generation: u64,
+        now: Instant,
+    ) -> Option<NotificationEvent> {
+        let item = self.items.get_mut(&id)?;
+        let deadline = item.deadline?;
+        if deadline.generation != generation || now < deadline.at {
+            return None;
+        }
+        if deadline.end == PresentationEnd::Retain {
+            item.lifecycle = Lifecycle::Retained;
+            item.deadline = None;
+            return Some(NotificationEvent::Retained { id });
+        }
+        let (notification, event) = self.close(id, CloseReason::Expired)?;
+        self.history.insert(id, notification);
+        Some(event)
     }
     pub fn get(&self, id: u32) -> Option<&Notification> {
         self.items.get(&id)
@@ -249,37 +278,74 @@ mod tests {
     }
     #[test]
     fn timeout_begins_at_presentation_and_stale_generation_is_ignored() {
+        let now = Instant::now();
         let mut store = NotificationStore::default();
         let (id, _) = store.notify(":1.2", 0, input(Urgency::Normal, 1)).unwrap();
-        let old = store.get(id).unwrap().generation;
-        assert!(store.presented(id, Instant::now(), 5_000).is_some());
+        assert!(store.get(id).unwrap().deadline.is_none());
+        let (old, _) = store.presented(id, now, 5_000).unwrap();
+        assert_eq!(old.at, now + Duration::from_millis(1));
+
         store.notify(":1.2", id, input(Urgency::Normal, 0)).unwrap();
-        assert!(
-            store
-                .expire(id, old, Instant::now() + Duration::from_secs(1))
-                .is_none()
+        let (replacement, _) = store.presented(id, now, 5_000).unwrap();
+        assert_eq!(
+            store.finish_presentation(id, old.generation, replacement.at),
+            None
         );
+        assert_eq!(store.get(id).unwrap().lifecycle, Lifecycle::Presented);
+        assert!(store.history_snapshot().is_empty());
     }
 
     #[test]
-    fn default_timeout_uses_ui_configuration_and_critical_notifications_do_not_expire() {
+    fn default_timeout_uses_ui_configuration() {
         let now = Instant::now();
         let mut store = NotificationStore::default();
         let (normal_id, _) = store.notify(":1.2", 0, input(Urgency::Normal, -1)).unwrap();
         let (deadline, _) = store.presented(normal_id, now, 7_000).unwrap();
-        assert_eq!(deadline.unwrap().at, now + Duration::from_secs(7));
+        assert_eq!(deadline.at, now + Duration::from_secs(7));
+        assert_eq!(deadline.end, PresentationEnd::Expire);
+    }
 
-        let (critical_id, _) = store
-            .notify(":1.2", 0, input(Urgency::Critical, -1))
-            .unwrap();
-        let (deadline, _) = store.presented(critical_id, now, 7_000).unwrap();
-        assert!(deadline.is_none());
+    #[test]
+    fn persistent_popups_make_room_without_closing_active_actions() {
+        let now = Instant::now();
+        for (urgency, timeout, default_timeout) in [
+            (Urgency::Normal, 0, 7_000),
+            (Urgency::Normal, -1, 0),
+            (Urgency::Critical, -1, 7_000),
+            (Urgency::Critical, 1_000, 7_000),
+        ] {
+            let mut store = NotificationStore::default();
+            let mut first = input(urgency, timeout);
+            first.actions.push(crate::Action {
+                key: "open".into(),
+                label: "Open".into(),
+            });
+            let (first_id, _) = store.notify(":1.2", 0, first).unwrap();
+            let (deadline, _) = store.presented(first_id, now, default_timeout).unwrap();
+            let (next_id, _) = store.notify(":1.2", 0, input(urgency, -1)).unwrap();
 
-        let (timed_critical_id, _) = store
-            .notify(":1.2", 0, input(Urgency::Critical, 1_000))
-            .unwrap();
-        let (deadline, _) = store.presented(timed_critical_id, now, 7_000).unwrap();
-        assert!(deadline.is_none());
+            assert_eq!(store.popup_snapshot()[0].id, first_id);
+            assert!(store.get(next_id).unwrap().deadline.is_none());
+            assert!(
+                store
+                    .finish_presentation(first_id, deadline.generation, now)
+                    .is_none()
+            );
+            assert_eq!(
+                store.finish_presentation(first_id, deadline.generation, deadline.at),
+                Some(NotificationEvent::Retained { id: first_id })
+            );
+            assert_eq!(store.popup_snapshot()[0].id, next_id);
+            assert_eq!(store.get(first_id).unwrap().lifecycle, Lifecycle::Retained);
+            assert_eq!(store.invoke_action(first_id, "open"), Some(false));
+            assert!(store.history_snapshot().is_empty());
+
+            store
+                .notify(":1.2", first_id, input(urgency, timeout))
+                .unwrap();
+            assert_eq!(store.popup_snapshot()[0].id, first_id);
+            assert_eq!(store.get(first_id).unwrap().lifecycle, Lifecycle::Ready);
+        }
     }
 
     #[test]
@@ -396,14 +462,46 @@ mod tests {
     }
 
     #[test]
+    fn zen_replay_waits_for_presentation_and_pauses_when_reenabled() {
+        let now = Instant::now();
+        let mut store = NotificationStore::default();
+        store.set_zen(true);
+        let (first, _) = store.notify(":1.2", 0, input(Urgency::Normal, 0)).unwrap();
+        let (waiting, _) = store.notify(":1.2", 0, input(Urgency::Normal, 1)).unwrap();
+        store.set_zen(false);
+        assert_eq!(store.popup_snapshot()[0].id, first);
+        let (deadline, _) = store.presented(first, now, 5_000).unwrap();
+        assert!(store.get(waiting).unwrap().deadline.is_none());
+
+        store.set_zen(true);
+        assert_eq!(store.popup_snapshot().len(), 1);
+        assert_eq!(store.get(waiting).unwrap().lifecycle, Lifecycle::Held);
+        store
+            .finish_presentation(first, deadline.generation, deadline.at)
+            .unwrap();
+        assert!(store.popup_snapshot().is_empty());
+
+        assert_eq!(
+            store.set_zen(false),
+            vec![NotificationEvent::Ready { id: waiting }]
+        );
+        assert_eq!(store.popup_snapshot()[0].id, waiting);
+        assert!(store.get(waiting).unwrap().deadline.is_none());
+    }
+
+    #[test]
     fn expired_notifications_remain_in_history_until_cleared() {
         let now = Instant::now();
         let mut store = NotificationStore::default();
         let (id, _) = store.notify(":1.2", 0, input(Urgency::Normal, 1)).unwrap();
         let (deadline, _) = store.presented(id, now, 5_000).unwrap();
-        let deadline = deadline.unwrap();
-
-        assert!(store.expire(id, deadline.generation, deadline.at).is_some());
+        assert_eq!(
+            store.finish_presentation(id, deadline.generation, deadline.at),
+            Some(NotificationEvent::Closed {
+                id,
+                reason: CloseReason::Expired
+            })
+        );
         assert!(store.get(id).is_none());
         assert_eq!(store.history_snapshot()[0].id, id);
 

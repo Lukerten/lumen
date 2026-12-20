@@ -6,5 +6,6 @@ pub enum NotificationEvent {
     Replaced { id: u32 },
     Ready { id: u32 },
     Presented { id: u32 },
+    Retained { id: u32 },
     Closed { id: u32, reason: CloseReason },
 }
