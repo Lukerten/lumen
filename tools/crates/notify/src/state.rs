@@ -2,13 +2,17 @@ use crate::{
     CloseReason, Deadline, Lifecycle, Notification, NotificationEvent, NotificationInput,
     NotificationSnapshot, Urgency, ValidationError, deadline::for_timeout,
 };
-use std::{collections::BTreeMap, time::Instant};
+use std::{
+    collections::BTreeMap,
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
 
 #[derive(Debug, Default)]
 pub struct NotificationStore {
     next_id: u32,
     zen: bool,
     items: BTreeMap<u32, Notification>,
+    history: BTreeMap<u32, Notification>,
 }
 
 impl NotificationStore {
@@ -57,17 +61,19 @@ impl NotificationStore {
         } else {
             Lifecycle::Ready
         };
-        self.items.insert(
+        let notification = Notification {
             id,
-            Notification {
-                id,
-                sender,
-                input,
-                lifecycle,
-                deadline: None,
-                generation,
-            },
-        );
+            received_at_ms: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64,
+            sender,
+            input,
+            lifecycle,
+            deadline: None,
+            generation,
+        };
+        self.items.insert(id, notification);
         let event = if is_replacement == 0 {
             NotificationEvent::Added { id }
         } else {
@@ -78,7 +84,8 @@ impl NotificationStore {
     fn allocate_id(&mut self) -> u32 {
         loop {
             self.next_id = self.next_id.wrapping_add(1).max(1);
-            if !self.items.contains_key(&self.next_id) {
+            if !self.items.contains_key(&self.next_id) && !self.history.contains_key(&self.next_id)
+            {
                 return self.next_id;
             }
         }
@@ -124,6 +131,18 @@ impl NotificationStore {
         }
         self.close(id, reason)
     }
+    pub fn dismiss(&mut self, id: u32) -> Option<(Notification, NotificationEvent)> {
+        self.items.remove(&id).map(|notification| {
+            self.history.insert(id, notification.clone());
+            (
+                notification,
+                NotificationEvent::Closed {
+                    id,
+                    reason: CloseReason::Dismissed,
+                },
+            )
+        })
+    }
     pub fn invoke_action(&self, id: u32, key: &str) -> Option<bool> {
         let notification = self.items.get(&id)?;
         notification
@@ -157,7 +176,16 @@ impl NotificationStore {
         {
             return None;
         }
-        self.close(id, CloseReason::Expired)
+        self.items.remove(&id).map(|notification| {
+            self.history.insert(id, notification.clone());
+            (
+                notification,
+                NotificationEvent::Closed {
+                    id,
+                    reason: CloseReason::Expired,
+                },
+            )
+        })
     }
     pub fn get(&self, id: u32) -> Option<&Notification> {
         self.items.get(&id)
@@ -165,8 +193,21 @@ impl NotificationStore {
     pub fn active(&self) -> impl Iterator<Item = &Notification> {
         self.items.values()
     }
+    pub fn clear_history(&mut self, id: u32) -> bool {
+        self.history.remove(&id).is_some()
+    }
     pub fn snapshot(&self) -> Vec<NotificationSnapshot> {
         self.active().map(NotificationSnapshot::from).collect()
+    }
+    pub fn history_snapshot(&self) -> Vec<NotificationSnapshot> {
+        self.history
+            .values()
+            .map(|notification| {
+                let mut snapshot = NotificationSnapshot::from(notification);
+                snapshot.actions.clear();
+                snapshot
+            })
+            .collect()
     }
 
     pub fn popup_snapshot(&self) -> Vec<NotificationSnapshot> {
@@ -352,5 +393,41 @@ mod tests {
         let json = serde_json::to_value(&snapshot[1]).unwrap();
         assert_eq!(json["appName"], "test");
         assert_eq!(json["expireTimeout"], 0);
+    }
+
+    #[test]
+    fn expired_notifications_remain_in_history_until_cleared() {
+        let now = Instant::now();
+        let mut store = NotificationStore::default();
+        let (id, _) = store.notify(":1.2", 0, input(Urgency::Normal, 1)).unwrap();
+        let (deadline, _) = store.presented(id, now, 5_000).unwrap();
+        let deadline = deadline.unwrap();
+
+        assert!(store.expire(id, deadline.generation, deadline.at).is_some());
+        assert!(store.get(id).is_none());
+        assert_eq!(store.history_snapshot()[0].id, id);
+
+        assert!(store.clear_history(id));
+        assert!(store.history_snapshot().is_empty());
+        assert!(!store.clear_history(id));
+    }
+
+    #[test]
+    fn dismissed_notifications_move_to_history_and_clear_removes_them() {
+        let mut store = NotificationStore::default();
+        let mut notification = input(Urgency::Normal, 0);
+        notification.actions.push(crate::Action {
+            key: "open".into(),
+            label: "Open".into(),
+        });
+        let (id, _) = store.notify(":1.2", 0, notification).unwrap();
+
+        assert!(store.dismiss(id).is_some());
+        assert!(store.get(id).is_none());
+        assert_eq!(store.history_snapshot()[0].id, id);
+        assert!(store.history_snapshot()[0].actions.is_empty());
+
+        assert!(store.clear_history(id));
+        assert!(store.history_snapshot().is_empty());
     }
 }

@@ -8,4 +8,6 @@ notify = { path = "../../crates/notify" }
 tokio = { workspace = true, features = ["sync", "time"] }
 serde_json.workspace = true
 zbus.workspace = true
+
+[dev-dependencies]
 futures-util = "0.3"

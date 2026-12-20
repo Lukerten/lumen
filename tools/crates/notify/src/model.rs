@@ -42,6 +42,7 @@ pub enum CloseReason {
 #[derive(Clone, Debug)]
 pub struct Notification {
     pub id: u32,
+    pub received_at_ms: u64,
     pub sender: String,
     pub input: NotificationInput,
     pub lifecycle: Lifecycle,
@@ -53,6 +54,7 @@ pub struct Notification {
 #[serde(rename_all = "camelCase")]
 pub struct NotificationSnapshot {
     pub id: u32,
+    pub received_at_ms: u64,
     pub app_name: String,
     pub app_icon: String,
     pub summary: String,
@@ -69,6 +71,7 @@ impl From<&Notification> for NotificationSnapshot {
     fn from(notification: &Notification) -> Self {
         Self {
             id: notification.id,
+            received_at_ms: notification.received_at_ms,
             app_name: notification.input.app_name.clone(),
             app_icon: notification.input.app_icon.clone(),
             summary: notification.input.summary.clone(),

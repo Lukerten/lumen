@@ -30,7 +30,11 @@ impl RuntimeControl {
     }
 
     fn set_zen(&self, enabled: bool) -> fdo::Result<()> {
-        self.service.set_zen(enabled)
+        self.service.update_zen(Some(enabled))
+    }
+
+    fn toggle_zen(&self) -> fdo::Result<()> {
+        self.service.update_zen(None)
     }
 
     fn presented(&self, id: u32, default_timeout_ms: u32) -> fdo::Result<()> {
@@ -62,7 +66,25 @@ impl RuntimeControl {
     }
 
     async fn dismiss(&self, id: u32) -> fdo::Result<()> {
-        if self.service.dismiss(id)? {
+        self.dismiss_many(vec![id]).await
+    }
+
+    async fn dismiss_many(&self, ids: Vec<u32>) -> fdo::Result<()> {
+        for id in self.service.dismiss(ids)? {
+            self.service
+                .emit_closed(&self.connection, id, notify::CloseReason::Dismissed)
+                .await
+                .map_err(|error| fdo::Error::Failed(error.to_string()))?;
+        }
+        Ok(())
+    }
+
+    async fn clear(&self, id: u32) -> fdo::Result<()> {
+        self.clear_many(vec![id]).await
+    }
+
+    async fn clear_many(&self, ids: Vec<u32>) -> fdo::Result<()> {
+        for id in self.service.clear(ids)? {
             self.service
                 .emit_closed(&self.connection, id, notify::CloseReason::Dismissed)
                 .await
@@ -113,7 +135,7 @@ pub async fn broadcast_state_changes(
             return;
         };
         let emitter = interface.signal_emitter();
-        if let Err(error) = RuntimeControl::state_changed(&emitter, &snapshot).await {
+        if let Err(error) = RuntimeControl::state_changed(emitter, &snapshot).await {
             crate::verbose_log(format_args!(
                 "failed to broadcast notification state: {error}"
             ));

@@ -30,8 +30,16 @@ enum Command {
         #[arg(long, default_value_t = 5000)]
         default_timeout_ms: u32,
     },
-    /// Dismiss a notification from the UI.
-    Dismiss { id: u32 },
+    /// Dismiss one or more notifications and add them to notification history.
+    Dismiss {
+        #[arg(required = true)]
+        ids: Vec<u32>,
+    },
+    /// Clear one or more notifications from the center without adding them to history.
+    Clear {
+        #[arg(required = true)]
+        ids: Vec<u32>,
+    },
     /// Invoke an action on a notification.
     Action { id: u32, key: String },
 }
@@ -41,6 +49,7 @@ enum ZenCommand {
     Status,
     Enable,
     Disable,
+    Toggle,
 }
 
 #[tokio::main]
@@ -66,6 +75,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         } => {
             let _: () = proxy.call("SetZen", &(false,)).await?;
         }
+        Command::Zen {
+            mode: ZenCommand::Toggle,
+        } => {
+            let _: () = proxy.call("ToggleZen", &()).await?;
+        }
         Command::Snapshot => {
             let snapshot: String = proxy.call("GetSnapshot", &()).await?;
             println!("{snapshot}");
@@ -85,8 +99,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         } => {
             let _: () = proxy.call("Presented", &(id, default_timeout_ms)).await?;
         }
-        Command::Dismiss { id } => {
-            let _: () = proxy.call("Dismiss", &(id,)).await?;
+        Command::Dismiss { ids } => {
+            if let [id] = ids.as_slice() {
+                let _: () = proxy.call("Dismiss", &(id,)).await?;
+            } else {
+                let _: () = proxy.call("DismissMany", &(ids,)).await?;
+            }
+        }
+        Command::Clear { ids } => {
+            if let [id] = ids.as_slice() {
+                let _: () = proxy.call("Clear", &(id,)).await?;
+            } else {
+                let _: () = proxy.call("ClearMany", &(ids,)).await?;
+            }
         }
         Command::Action { id, key } => {
             let _: () = proxy.call("InvokeAction", &(id, key)).await?;
@@ -152,6 +177,16 @@ mod tests {
                 id: 7,
                 default_timeout_ms: 9000
             }
+        ));
+    }
+
+    #[test]
+    fn clear_accepts_multiple_history_ids() {
+        assert!(matches!(
+            Args::try_parse_from(["notifyctl", "clear", "7", "8"])
+                .unwrap()
+                .command,
+            Command::Clear { ids } if ids == vec![7, 8]
         ));
     }
 }

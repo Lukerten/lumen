@@ -46,14 +46,30 @@ impl Notifications {
     }
 
     pub fn snapshot_json(&self) -> fdo::Result<String> {
-        let notifications = serde_json::to_string(&self.lock()?.popup_snapshot())
+        let store = self.lock()?;
+        let zen = store.zen();
+        let notifications = store.popup_snapshot();
+        let held = store
+            .active()
+            .filter(|item| item.lifecycle == notify::Lifecycle::Held)
+            .map(notify::NotificationSnapshot::from)
+            .collect::<Vec<_>>();
+        let history = store.history_snapshot();
+        drop(store);
+        let notifications = serde_json::to_string(&notifications)
+            .map_err(|error| fdo::Error::Failed(error.to_string()))?;
+        let held =
+            serde_json::to_string(&held).map_err(|error| fdo::Error::Failed(error.to_string()))?;
+        let history = serde_json::to_string(&history)
             .map_err(|error| fdo::Error::Failed(error.to_string()))?;
         Ok(format!(
-            "{{\"type\":\"snapshot\",\"notifications\":{notifications}}}"
+            "{{\"type\":\"snapshot\",\"zen\":{zen},\"notifications\":{notifications},\"held\":{held},\"history\":{history}}}"
         ))
     }
 
-    pub fn set_zen(&self, zen: bool) -> fdo::Result<()> {
+    pub fn update_zen(&self, enabled: Option<bool>) -> fdo::Result<()> {
+        let mut store = self.lock()?;
+        let zen = enabled.unwrap_or_else(|| !store.zen());
         let mut config = notify::NotificationConfig::load(&self.config_path)
             .map_err(|error| fdo::Error::Failed(error.to_string()))?;
         config.set_zen(zen);
@@ -61,7 +77,8 @@ impl Notifications {
             .save(&self.config_path)
             .map_err(|error| fdo::Error::Failed(error.to_string()))?;
 
-        let ready = self.lock()?.set_zen(zen);
+        let ready = store.set_zen(zen);
+        drop(store);
         if ready.is_empty() {
             crate::verbose_log(format_args!(
                 "zen mode {}",
@@ -108,9 +125,31 @@ impl Notifications {
         Ok(removed)
     }
 
-    pub fn dismiss(&self, id: u32) -> fdo::Result<bool> {
-        let removed = self.lock()?.close(id, CloseReason::Dismissed).is_some();
-        if removed {
+    pub fn dismiss(&self, ids: Vec<u32>) -> fdo::Result<Vec<u32>> {
+        let mut store = self.lock()?;
+        let removed = ids
+            .into_iter()
+            .filter(|&id| store.dismiss(id).is_some())
+            .collect::<Vec<_>>();
+        if !removed.is_empty() {
+            self.publish_change();
+        }
+        Ok(removed)
+    }
+
+    pub fn clear(&self, ids: Vec<u32>) -> fdo::Result<Vec<u32>> {
+        let mut store = self.lock()?;
+        let mut changed = false;
+        let removed = ids
+            .into_iter()
+            .filter_map(|id| {
+                let active = store.close(id, CloseReason::Dismissed).is_some();
+                let archived = store.clear_history(id);
+                changed |= active || archived;
+                active.then_some(id)
+            })
+            .collect::<Vec<_>>();
+        if changed {
             self.publish_change();
         }
         Ok(removed)
@@ -131,7 +170,7 @@ impl Notifications {
             .interface::<_, Self>(OBJECT_PATH)
             .await?;
         let emitter = interface.signal_emitter();
-        Self::notification_closed(&emitter, id, reason as u32).await
+        Self::notification_closed(emitter, id, reason as u32).await
     }
 
     pub async fn emit_action_invoked(
@@ -145,7 +184,7 @@ impl Notifications {
             .interface::<_, Self>(OBJECT_PATH)
             .await?;
         let emitter = interface.signal_emitter();
-        Self::action_invoked(&emitter, id, key).await
+        Self::action_invoked(emitter, id, key).await
     }
 
     fn publish_change(&self) {
