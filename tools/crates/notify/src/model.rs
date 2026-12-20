@@ -1,4 +1,4 @@
-use crate::NotificationInput;
+use crate::{NotificationInput, input::render_body};
 use serde::Serialize;
 use std::time::Instant;
 
@@ -75,7 +75,7 @@ impl From<&Notification> for NotificationSnapshot {
             app_name: notification.input.app_name.clone(),
             app_icon: notification.input.app_icon.clone(),
             summary: notification.input.summary.clone(),
-            body: notification.input.body.clone(),
+            body: render_body(&notification.input.body),
             actions: notification.input.actions.clone(),
             urgency: notification.input.urgency,
             expire_timeout: notification.input.expire_timeout,

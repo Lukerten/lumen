@@ -94,7 +94,6 @@ impl NotificationInput {
         if self.expire_timeout < -1 {
             return Err(ValidationError::InvalidTimeout);
         }
-        validate_markup(&self.body)?;
         if self
             .image
             .as_ref()
@@ -121,66 +120,100 @@ pub enum ValidationError {
     InvalidTimeout,
     #[error("invalid image dimensions or payload")]
     InvalidImage,
-    #[error("body contains unsupported or malformed markup")]
-    InvalidMarkup,
 }
 
-/// Accepts only balanced, attribute-free emphasis tags and escaped text entities.
-/// Restricting attributes excludes URI handlers and other renderer-active content.
-pub fn validate_markup(markup: &str) -> Result<(), ValidationError> {
-    let mut open_tags = Vec::<&str>::new();
-    let mut remaining = markup;
-    while let Some((before, after_open)) = remaining.split_once('<') {
-        validate_entities(before)?;
-        let (tag, after_close) = after_open
-            .split_once('>')
-            .ok_or(ValidationError::InvalidMarkup)?;
-        let (closing, name) = tag
-            .strip_prefix('/')
-            .map_or((false, tag), |name| (true, name));
-        if !["b", "i", "u", "s", "tt", "small", "big", "sub", "sup", "br"].contains(&name) {
-            return Err(ValidationError::InvalidMarkup);
-        }
-        if name == "br" {
-            if closing {
-                return Err(ValidationError::InvalidMarkup);
-            }
-        } else if closing {
-            if open_tags.pop() != Some(name) {
-                return Err(ValidationError::InvalidMarkup);
-            }
-        } else {
-            open_tags.push(name);
-        }
-        remaining = after_close;
-    }
-    validate_entities(remaining)?;
-    if open_tags.is_empty() {
-        Ok(())
+/// Produces Qt RichText with only attribute-free emphasis and line breaks.
+/// If the markup cannot be interpreted safely, render the whole body as literal text.
+pub(crate) fn render_body(body: &str) -> String {
+    let normalized;
+    let body = if body.contains('\r') {
+        normalized = body.replace("\r\n", "\n").replace('\r', "\n");
+        &normalized
     } else {
-        Err(ValidationError::InvalidMarkup)
-    }
+        body
+    };
+    sanitize_markup(body).unwrap_or_else(|| {
+        let mut escaped = String::with_capacity(body.len());
+        push_escaped_text(&mut escaped, body);
+        escaped
+    })
 }
 
-fn validate_entities(text: &str) -> Result<(), ValidationError> {
-    let mut remaining = text;
-    while let Some((_, entity)) = remaining.split_once('&') {
-        let (name, rest) = entity
-            .split_once(';')
-            .ok_or(ValidationError::InvalidMarkup)?;
-        let known = ["amp", "lt", "gt", "quot", "apos"].contains(&name)
-            || (name.starts_with('#')
-                && name[1..]
-                    .parse::<u32>()
-                    .ok()
-                    .and_then(char::from_u32)
-                    .is_some());
-        if !known {
-            return Err(ValidationError::InvalidMarkup);
-        }
-        remaining = rest;
+fn sanitize_markup(mut remaining: &str) -> Option<String> {
+    let mut markup = String::with_capacity(remaining.len());
+    let mut open_tags = Vec::new();
+    while let Some(index) = remaining.find(['<', '&', '>', '\n']) {
+        let (text, token) = remaining.split_at(index);
+        markup.push_str(text);
+        remaining = append_markup_token(&mut markup, token, &mut open_tags)?;
     }
-    Ok(())
+    markup.push_str(remaining);
+    open_tags.is_empty().then_some(markup)
+}
+
+fn append_markup_token<'a>(
+    markup: &mut String,
+    token: &'a str,
+    open_tags: &mut Vec<&'a str>,
+) -> Option<&'a str> {
+    let (delimiter, rest) = token.split_at(1);
+    let next = match delimiter {
+        "<" if rest.starts_with(|ch: char| ch.is_ascii_alphabetic() || "/!?".contains(ch)) => {
+            Some(consume_safe_tag(rest, open_tags)?)
+        }
+        "&" => consume_entity(rest),
+        _ => None,
+    };
+    if let Some(next) = next {
+        markup.push_str(&token[..token.len() - next.len()]);
+        return Some(next);
+    }
+    push_escaped_text(markup, delimiter);
+    Some(rest)
+}
+
+fn consume_safe_tag<'a>(text: &'a str, open_tags: &mut Vec<&'a str>) -> Option<&'a str> {
+    let (tag, terminator) = text.split_at(text.find(['<', '>'])?);
+    let rest = terminator.strip_prefix('>')?;
+    if tag == "br" {
+        return Some(rest);
+    }
+    if let Some(name) = tag.strip_prefix('/') {
+        return (open_tags.pop() == Some(name)).then_some(rest);
+    }
+    if !matches!(
+        tag,
+        "b" | "i" | "u" | "s" | "tt" | "small" | "big" | "sub" | "sup"
+    ) {
+        return None;
+    }
+    open_tags.push(tag);
+    Some(rest)
+}
+
+fn consume_entity(text: &str) -> Option<&str> {
+    let end = text.find(|ch: char| !ch.is_ascii_alphanumeric() && ch != '#')?;
+    let (name, terminator) = text.split_at(end);
+    let rest = terminator.strip_prefix(';')?;
+    let is_named_entity = matches!(name, "amp" | "lt" | "gt" | "quot" | "apos");
+    let is_decimal_entity = name
+        .strip_prefix('#')
+        .and_then(|decimal| decimal.parse().ok())
+        .and_then(char::from_u32)
+        .is_some();
+    (is_named_entity || is_decimal_entity).then_some(rest)
+}
+
+fn push_escaped_text(markup: &mut String, text: &str) {
+    for ch in text.chars() {
+        match ch {
+            '&' => markup.push_str("&amp;"),
+            '<' => markup.push_str("&lt;"),
+            '>' => markup.push_str("&gt;"),
+            '\n' => markup.push_str("<br>"),
+            _ => markup.push(ch),
+        }
+    }
 }
 
 pub fn validate_image(
@@ -272,20 +305,53 @@ mod tests {
     }
 
     #[test]
-    fn markup_policy_accepts_simple_balanced_tags_and_rejects_active_or_broken_markup() {
-        assert!(validate_markup("hello <b>world</b>").is_ok());
-        assert!(validate_markup("Fish &amp; chips").is_ok());
+    fn body_escapes_plain_text_and_preserves_line_breaks() {
         assert_eq!(
-            validate_markup("<b>broken</i>"),
-            Err(ValidationError::InvalidMarkup)
+            render_body("Café & tea\r\n2 < 3 > 1\n&bogus; && <"),
+            "Café &amp; tea<br>2 &lt; 3 &gt; 1<br>&amp;bogus; &amp;&amp; &lt;"
         );
+    }
+
+    #[test]
+    fn body_keeps_supported_emphasis_and_entities_without_double_escaping() {
+        let markup = "<b><i>x</i></b><u>y</u><s>z</s><tt>t</tt><small>s</small>\
+                      <big>b</big><sub>1</sub><sup>2</sup><br>&amp; &lt; &gt; &quot; &apos; &#65;";
+        assert_eq!(render_body(markup), markup);
         assert_eq!(
-            validate_markup("<a href='javascript:x'>x</a>"),
-            Err(ValidationError::InvalidMarkup)
+            render_body("<b>Fish & chips, 2 < 3</b>"),
+            "<b>Fish &amp; chips, 2 &lt; 3</b>"
         );
+    }
+
+    #[test]
+    fn body_falls_back_to_literal_text_for_malformed_or_unsupported_markup() {
+        for (markup, escaped) in [
+            ("<b>broken</i>", "&lt;b&gt;broken&lt;/i&gt;"),
+            ("<b>unclosed", "&lt;b&gt;unclosed"),
+            ("</br>", "&lt;/br&gt;"),
+            ("<b", "&lt;b"),
+            ("<em>x &amp; y</em>", "&lt;em&gt;x &amp;amp; y&lt;/em&gt;"),
+        ] {
+            assert_eq!(render_body(markup), escaped);
+        }
+    }
+
+    #[test]
+    fn body_never_passes_active_tags_or_attributes_to_rich_text() {
+        for markup in [
+            "<script>unsafe</script>",
+            "<!--comment--><img src='https://example.invalid/track'>",
+            "<IMG SRC='file:///tmp/image.png'>",
+            "<a href='javascript:x'>link</a>",
+            "<b style='background-image: url(file:///tmp/image.png)'>text</b>",
+        ] {
+            let rendered = render_body(markup);
+            assert!(rendered.starts_with("&lt;"), "{rendered}");
+            assert!(!rendered.contains(['<', '>']), "{rendered}");
+        }
         assert_eq!(
-            validate_markup("unescaped & text"),
-            Err(ValidationError::InvalidMarkup)
+            render_body("&#60;img src='file:///tmp/image.png'&#62; &lt;b&gt;"),
+            "&#60;img src='file:///tmp/image.png'&#62; &lt;b&gt;"
         );
     }
 }

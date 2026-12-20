@@ -10,7 +10,7 @@ pub use deadline::Deadline;
 pub use event::NotificationEvent;
 pub use input::{
     Action, ImageData, MAX_ACTIONS, MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, MAX_TEXT_BYTES,
-    NotificationInput, ValidationError, validate_image, validate_markup,
+    NotificationInput, ValidationError, validate_image,
 };
 pub use model::{CloseReason, Lifecycle, Notification, NotificationSnapshot, Urgency};
 pub use state::NotificationStore;
