@@ -54,16 +54,23 @@ impl Notifications {
             .filter(|item| item.lifecycle == notify::Lifecycle::Held)
             .map(notify::NotificationSnapshot::from)
             .collect::<Vec<_>>();
+        let retained = store
+            .active()
+            .filter(|item| item.lifecycle == notify::Lifecycle::Retained)
+            .map(notify::NotificationSnapshot::from)
+            .collect::<Vec<_>>();
         let history = store.history_snapshot();
         drop(store);
         let notifications = serde_json::to_string(&notifications)
             .map_err(|error| fdo::Error::Failed(error.to_string()))?;
         let held =
             serde_json::to_string(&held).map_err(|error| fdo::Error::Failed(error.to_string()))?;
+        let retained = serde_json::to_string(&retained)
+            .map_err(|error| fdo::Error::Failed(error.to_string()))?;
         let history = serde_json::to_string(&history)
             .map_err(|error| fdo::Error::Failed(error.to_string()))?;
         Ok(format!(
-            "{{\"type\":\"snapshot\",\"zen\":{zen},\"notifications\":{notifications},\"held\":{held},\"history\":{history}}}"
+            "{{\"type\":\"snapshot\",\"zen\":{zen},\"notifications\":{notifications},\"held\":{held},\"retained\":{retained},\"history\":{history}}}"
         ))
     }
 
@@ -100,10 +107,12 @@ impl Notifications {
         default_timeout_ms: u32,
     ) -> fdo::Result<Option<notify::Deadline>> {
         let mut store = self.lock()?;
-        if store
-            .get(id)
-            .is_some_and(|notification| notification.lifecycle == notify::Lifecycle::Presented)
-        {
+        if store.get(id).is_some_and(|notification| {
+            matches!(
+                notification.lifecycle,
+                notify::Lifecycle::Presented | notify::Lifecycle::Retained
+            )
+        }) {
             return Ok(None);
         }
         let (deadline, _) = store
@@ -111,18 +120,37 @@ impl Notifications {
             .ok_or_else(|| fdo::Error::InvalidArgs(format!("notification {id} is not ready")))?;
         drop(store);
         self.publish_change();
-        Ok(Option::from(deadline))
+        Ok(Some(deadline))
     }
 
-    pub fn expire(&self, id: u32, generation: u64) -> fdo::Result<bool> {
-        let removed = self
+    pub fn finish_presentation(
+        &self,
+        id: u32,
+        generation: u64,
+    ) -> fdo::Result<Option<CloseReason>> {
+        let event = self
             .lock()?
-            .expire(id, generation, Instant::now())
-            .is_some();
-        if removed {
+            .finish_presentation(id, generation, Instant::now());
+        if event.is_some() {
             self.publish_change();
         }
-        Ok(removed)
+        match event {
+            Some(notify::NotificationEvent::Closed { reason, .. }) => Ok(Some(reason)),
+            _ => Ok(None),
+        }
+    }
+
+    pub fn seen_in_center(&self, entries: Vec<(u32, u64)>) -> fdo::Result<()> {
+        let mut store = self.lock()?;
+        let mut changed = false;
+        for (id, generation) in entries {
+            changed |= store.seen_in_center(id, generation);
+        }
+        drop(store);
+        if changed {
+            self.publish_change();
+        }
+        Ok(())
     }
 
     pub fn dismiss(&self, ids: Vec<u32>) -> fdo::Result<Vec<u32>> {

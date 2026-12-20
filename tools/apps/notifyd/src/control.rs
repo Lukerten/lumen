@@ -45,24 +45,25 @@ impl RuntimeControl {
         let connection = self.connection.clone();
         self.runtime.spawn(async move {
             tokio::time::sleep_until(tokio::time::Instant::from_std(deadline.at)).await;
-            match service.expire(id, deadline.generation) {
-                Ok(true) => {
-                    if let Err(error) = service
-                        .emit_closed(&connection, id, notify::CloseReason::Expired)
-                        .await
-                    {
+            match service.finish_presentation(id, deadline.generation) {
+                Ok(Some(reason)) => {
+                    if let Err(error) = service.emit_closed(&connection, id, reason).await {
                         crate::verbose_log(format_args!(
                             "failed to emit expiry for notification {id}: {error}"
                         ));
                     }
                 }
-                Ok(false) => {}
-                Err(error) => {
-                    crate::verbose_log(format_args!("failed to expire notification {id}: {error}"))
-                }
+                Ok(None) => {}
+                Err(error) => crate::verbose_log(format_args!(
+                    "failed to finish presentation for notification {id}: {error}"
+                )),
             }
         });
         Ok(())
+    }
+
+    fn seen_in_center(&self, entries: Vec<(u32, u64)>) -> fdo::Result<()> {
+        self.service.seen_in_center(entries)
     }
 
     async fn dismiss(&self, id: u32) -> fdo::Result<()> {

@@ -67,6 +67,48 @@ impl Drop for TestConfig {
     }
 }
 
+async fn assert_notification_bodies(proxy: &Proxy<'_>, control: &Proxy<'_>) {
+    let cases = [
+        (
+            "Fish & chips, 2 < 3 > 1",
+            "Fish &amp; chips, 2 &lt; 3 &gt; 1",
+        ),
+        ("<b>Fish & chips</b>", "<b>Fish &amp; chips</b>"),
+        ("<b>broken</i>", "&lt;b&gt;broken&lt;/i&gt;"),
+        (
+            "<script>unsafe</script>",
+            "&lt;script&gt;unsafe&lt;/script&gt;",
+        ),
+        (
+            "<img src='file:///tmp/image.png'>",
+            "&lt;img src='file:///tmp/image.png'&gt;",
+        ),
+    ];
+    let hints = HashMap::<String, OwnedValue>::new();
+    for (body, expected) in cases {
+        let args = (
+            "test",
+            0u32,
+            "",
+            "summary",
+            body,
+            &[] as &[String],
+            &hints,
+            0i32,
+        );
+        let id: u32 = proxy.call("Notify", &args).await.unwrap();
+        let snapshot: String = control.call("GetSnapshot", &()).await.unwrap();
+        let snapshot: serde_json::Value = serde_json::from_str(&snapshot).unwrap();
+        let notification = snapshot["notifications"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|notification| notification["id"] == id)
+            .unwrap();
+        assert_eq!(notification["body"], expected);
+    }
+}
+
 #[tokio::test]
 async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
     let (_bus, address) = PrivateBus::start();
@@ -474,6 +516,8 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
     let close: (u32, u32) = close_signal.body().deserialize().unwrap();
     assert_eq!(close, (image_id, 3));
 
+    assert_notification_bodies(&proxy, &control).await;
+
     let disconnected = zbus::connection::Builder::address(address.as_str())
         .unwrap()
         .build()
@@ -623,4 +667,41 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         assert_eq!(signal.body().deserialize::<(u32, u32)>().unwrap(), (id, 2));
         assert!(server_service.notification(id).is_none());
     }
+
+    let center_id: u32 = proxy.call("Notify", &args).await.unwrap();
+    let generation = server_service.notification(center_id).unwrap().generation;
+    let _: () = control
+        .call("SeenInCenter", &(vec![(center_id, generation - 1)],))
+        .await
+        .unwrap();
+    assert_eq!(
+        server_service.notification(center_id).unwrap().lifecycle,
+        notify::Lifecycle::Ready
+    );
+    let _: () = control
+        .call("SeenInCenter", &(vec![(center_id, generation)],))
+        .await
+        .unwrap();
+    let snapshot: String = control.call("GetSnapshot", &()).await.unwrap();
+    let snapshot: serde_json::Value = serde_json::from_str(&snapshot).unwrap();
+    assert!(
+        snapshot["retained"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == center_id && item["actions"][0]["key"] == "open")
+    );
+    assert!(
+        !snapshot["notifications"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == center_id)
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), closed.next())
+            .await
+            .is_err(),
+        "delivery to the center must not close the notification"
+    );
 }
