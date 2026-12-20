@@ -182,20 +182,6 @@ impl NotificationStore {
             .filter_map(|id| self.close(id, CloseReason::Undefined))
             .collect()
     }
-    // Keep the existing daemon's expiry path until it handles popup retirement.
-    pub fn expire(
-        &mut self,
-        id: u32,
-        generation: u64,
-        now: Instant,
-    ) -> Option<(Notification, NotificationEvent)> {
-        if self.items.get(&id)?.deadline?.end != PresentationEnd::Expire {
-            return None;
-        }
-        let event = self.finish_presentation(id, generation, now)?;
-        Some((self.history.get(&id)?.clone(), event))
-    }
-
     pub fn finish_presentation(
         &mut self,
         id: u32,
