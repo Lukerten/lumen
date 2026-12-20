@@ -30,6 +30,11 @@ enum Command {
         #[arg(long, default_value_t = 5000)]
         default_timeout_ms: u32,
     },
+    /// Keep notifications in the center without showing a popup.
+    SeenInCenter {
+        #[arg(required = true, value_name = "ID:GENERATION")]
+        entries: Vec<String>,
+    },
     /// Dismiss one or more notifications and add them to notification history.
     Dismiss {
         #[arg(required = true)]
@@ -98,6 +103,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             default_timeout_ms,
         } => {
             let _: () = proxy.call("Presented", &(id, default_timeout_ms)).await?;
+        }
+        Command::SeenInCenter { entries } => {
+            let entries = entries
+                .iter()
+                .map(|entry| {
+                    let (id, generation) = entry.split_once(':').ok_or("expected ID:GENERATION")?;
+                    Ok((id.parse::<u32>()?, generation.parse::<u64>()?))
+                })
+                .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+            let _: () = proxy.call("SeenInCenter", &(entries,)).await?;
         }
         Command::Dismiss { ids } => {
             if let [id] = ids.as_slice() {
