@@ -9,7 +9,8 @@ Menu {
     signal newEventRequested(string date)
     signal openCalendarRequested(string date)
 
-    menuName: "calendar-overview"
+    menuName: "calendar"
+    menuHeight: "fit"
     contentPadding: root.em * 1.2
     contentRightPadding: contentPadding
     screenInset: root.em * 1.5

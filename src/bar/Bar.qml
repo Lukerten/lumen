@@ -79,8 +79,10 @@ PanelWindow {
             width: root.activeMenu ? root.activeMenu.requestedWidth : 0
             height: menuHost.height
             radius: Config.barRounding
-            topLeftRadius: root.activeMenu?.dockedMode ? 0 : Config.barRounding
-            topRightRadius: root.activeMenu?.dockedMode ? 0 : Config.barRounding
+            topLeftRadius: root.activeMenu?.dockedMode || (root.activeMenu?.alignment === "left" && root.activeMenu?.docked) ? 0 : Config.barRounding
+            bottomLeftRadius: root.activeMenu?.alignment === "left" && root.activeMenu?.docked ? 0 : Config.barRounding
+            topRightRadius: root.activeMenu?.dockedMode || (root.activeMenu?.alignment === "right" && root.activeMenu?.docked) ? 0 : Config.barRounding
+            bottomRightRadius: root.activeMenu?.alignment === "right" && root.activeMenu?.docked ? 0 : Config.barRounding
         }
     }
 
