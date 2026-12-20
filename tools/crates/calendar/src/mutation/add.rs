@@ -1,4 +1,4 @@
-use std::{fs, io, path::Path};
+use std::path::Path;
 
 use ical::tree::cst::IcalCst;
 use jiff::Timestamp;
@@ -8,7 +8,7 @@ use super::{
     cst::mutation_event,
     ensure_timezone, ensure_uid_unused,
     format::{alarm_lines, escape_text, fold_line, recurrence_rule},
-    parse_calendar, parse_document, save, validate_calendar, validate_uid,
+    new_resource_path, parse_document, save, validate_calendar, validate_uid,
 };
 use crate::{
     CalendarError,
@@ -33,26 +33,15 @@ pub fn add_event(
     ensure_uid_unused(root, &draft.uid)?;
 
     let directory = calendar_path(root, calendar_id)?;
-    let files = collect_direct_ics_files(&directory)?;
-    let path = files
-        .first()
-        .cloned()
-        .unwrap_or_else(|| directory.join("events.ics"));
-    let original = match fs::read(&path) {
-        Ok(bytes) => Some(bytes),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        Err(error) => return Err(error.into()),
+    let path = if collect_direct_ics_files(&directory)?.is_empty() {
+        directory.join("events.ics")
+    } else {
+        new_resource_path(&directory)
     };
-    let mut calendar = match original.as_deref() {
-        Some(bytes) => parse_calendar(bytes, &path)?,
-        None => {
-            let mut calendar = IcalCst::v2();
-            calendar
-                .push_raw("PRODID:-//Lumen//Lumen Calendar//EN")
-                .map_err(|error| CalendarError::Invalid(error.to_string()))?;
-            calendar
-        }
-    };
+    let mut calendar = IcalCst::v2();
+    calendar
+        .push_raw("PRODID:-//Lumen//Lumen Calendar//EN")
+        .map_err(|error| CalendarError::Invalid(error.to_string()))?;
 
     let (event, timezone) = make_event(draft)?;
     let event_result = mutation_event(&event);
@@ -61,7 +50,7 @@ pub fn add_event(
     }
     calendar.push_component(event);
     validate_calendar(&calendar, &path)?;
-    save(&path, original.as_deref(), &calendar.to_bytes())?;
+    save(&path, None, &calendar.to_bytes())?;
 
     Ok(MutationResult {
         calendar_id: calendar_id.to_owned(),

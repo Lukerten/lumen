@@ -291,6 +291,20 @@ pub fn delete_event(
         }
     }
 
+    if !calendar
+        .items
+        .iter()
+        .any(|item| matches!(item, IcalItem::Component(component) if is_event(component)))
+    {
+        remove_if_unchanged(&path, &original)?;
+        return Ok(MutationResult {
+            calendar_id: calendar_id.to_owned(),
+            uid: uid.to_owned(),
+            path,
+            event: None,
+            warnings: Vec::new(),
+        });
+    }
     save(&path, Some(&original), &calendar.to_bytes())?;
     Ok(MutationResult {
         calendar_id: calendar_id.to_owned(),
@@ -382,16 +396,12 @@ fn move_series_to_calendar(
     mut source: IcalCst<'static>,
 ) -> Result<MutationResult, CalendarError> {
     let target_directory = calendar_path(root, target_calendar_id)?;
-    let target_files = collect_direct_ics_files(&target_directory)?;
-    let target_path = target_files
-        .first()
-        .cloned()
-        .unwrap_or_else(|| target_directory.join("events.ics"));
-    let target_original = match fs::read(&target_path) {
-        Ok(bytes) => Some(bytes),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        Err(error) => return Err(error.into()),
+    let target_path = if collect_direct_ics_files(&target_directory)?.is_empty() {
+        target_directory.join("events.ics")
+    } else {
+        new_resource_path(&target_directory)
     };
+    let target_original: Option<Vec<u8>> = None;
     let destination_has_collision = calendar_contains_uid(&target_directory, uid)?;
     let moved_uid = if destination_has_collision {
         let mut generated = uuid::Uuid::new_v4().to_string();
@@ -402,16 +412,10 @@ fn move_series_to_calendar(
     } else {
         uid.to_owned()
     };
-    let mut target = match target_original.as_deref() {
-        Some(bytes) => parse_calendar(bytes, &target_path)?,
-        None => {
-            let mut calendar = IcalCst::v2();
-            calendar
-                .push_raw("PRODID:-//Lumen//Lumen Calendar//EN")
-                .map_err(|error| CalendarError::Invalid(error.to_string()))?;
-            calendar
-        }
-    };
+    let mut target = IcalCst::v2();
+    target
+        .push_raw("PRODID:-//Lumen//Lumen Calendar//EN")
+        .map_err(|error| CalendarError::Invalid(error.to_string()))?;
 
     let mut event_components = Vec::new();
     let mut source_zones = Vec::new();
@@ -476,7 +480,13 @@ fn move_series_to_calendar(
     });
 
     validate_calendar(&target, &target_path)?;
-    validate_calendar(&source, &source_path)?;
+    let source_has_events = source
+        .items
+        .iter()
+        .any(|item| matches!(item, IcalItem::Component(component) if is_event(component)));
+    if source_has_events {
+        validate_calendar(&source, &source_path)?;
+    }
     let target_updated = target.to_bytes();
     let source_updated = source.to_bytes();
     persist_cross_calendar_move(
@@ -485,8 +495,9 @@ fn move_series_to_calendar(
         &target_updated,
         &source_path,
         &source_original,
-        &source_updated,
+        source_has_events.then_some(source_updated.as_slice()),
         save,
+        remove_if_unchanged,
     )?;
     Ok(MutationResult {
         calendar_id: target_calendar_id.to_owned(),
@@ -503,13 +514,21 @@ fn persist_cross_calendar_move(
     target_updated: &[u8],
     source_path: &Path,
     source_original: &[u8],
-    source_updated: &[u8],
+    source_updated: Option<&[u8]>,
     mut save_file: impl FnMut(&Path, Option<&[u8]>, &[u8]) -> Result<(), CalendarError>,
+    mut remove_file: impl FnMut(&Path, &[u8]) -> Result<(), CalendarError>,
 ) -> Result<(), CalendarError> {
     save_file(target_path, target_original, target_updated)?;
-    if let Err(error) = save_file(source_path, Some(source_original), source_updated) {
+    let result = match source_updated {
+        Some(updated) => save_file(source_path, Some(source_original), updated),
+        None => remove_file(source_path, source_original),
+    };
+    if let Err(error) = result {
         match fs::read(source_path) {
-            Ok(actual) if actual == source_updated => return Ok(()),
+            Ok(actual) if source_updated.is_some_and(|updated| actual == updated) => return Ok(()),
+            Err(error) if source_updated.is_none() && error.kind() == io::ErrorKind::NotFound => {
+                return Ok(());
+            }
             Ok(actual) if actual == source_original => {
                 let rollback = match target_original {
                     Some(original) => write_atomic(target_path, original),
@@ -548,6 +567,15 @@ fn calendar_contains_uid(directory: &Path, uid: &str) -> Result<bool, CalendarEr
         }
     }
     Ok(false)
+}
+
+pub(super) fn new_resource_path(directory: &Path) -> PathBuf {
+    loop {
+        let path = directory.join(format!("{}.ics", uuid::Uuid::new_v4()));
+        if !path.exists() {
+            return path;
+        }
+    }
 }
 
 fn validate_scope_shape(
@@ -680,6 +708,15 @@ fn save(path: &Path, original: Option<&[u8]>, updated: &[u8]) -> Result<(), Cale
     Ok(())
 }
 
+fn remove_if_unchanged(path: &Path, expected: &[u8]) -> Result<(), CalendarError> {
+    let actual = fs::read(path)?;
+    if actual != expected {
+        return Err(CalendarError::ConcurrentEdit(path.into()));
+    }
+    fs::remove_file(path)?;
+    Ok(())
+}
+
 fn validate_uid(uid: &str) -> Result<(), CalendarError> {
     if uid.trim().is_empty() || uid.chars().any(char::is_control) {
         return Err(CalendarError::Invalid(
@@ -714,7 +751,7 @@ mod tests {
         time::{SystemTime, UNIX_EPOCH},
     };
 
-    use super::{CalendarError, persist_cross_calendar_move, save};
+    use super::{CalendarError, persist_cross_calendar_move, remove_if_unchanged, save};
 
     fn test_paths(label: &str) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
         let directory = std::env::temp_dir().join(format!(
@@ -752,7 +789,7 @@ mod tests {
                 updated_target,
                 &source,
                 original_source,
-                updated_source,
+                Some(updated_source),
                 |path, original, updated| {
                     writes += 1;
                     if writes == 2 {
@@ -763,6 +800,7 @@ mod tests {
                         save(path, original, updated)
                     }
                 },
+                remove_if_unchanged,
             );
 
             assert!(
@@ -775,6 +813,68 @@ mod tests {
             }
             fs::remove_dir_all(directory).unwrap();
         }
+    }
+
+    #[test]
+    fn removing_a_changed_resource_returns_concurrent_edit_without_deleting_it() {
+        let (source, _, directory) = test_paths("remove-concurrent");
+        fs::write(&source, b"newer contents").unwrap();
+
+        let result = remove_if_unchanged(&source, b"contents read earlier");
+
+        assert!(matches!(result, Err(CalendarError::ConcurrentEdit(path)) if path == source));
+        assert_eq!(fs::read(&source).unwrap(), b"newer contents");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn move_removes_empty_source_without_writing_it() {
+        let (source, target, directory) = test_paths("remove-source");
+        fs::write(&source, b"original event").unwrap();
+
+        persist_cross_calendar_move(
+            &target,
+            None,
+            b"destination event",
+            &source,
+            b"original event",
+            None,
+            |path, original, updated| {
+                assert_eq!(path, target);
+                save(path, original, updated)
+            },
+            |path, expected| {
+                assert_eq!(fs::read(path).unwrap(), b"original event");
+                remove_if_unchanged(path, expected)
+            },
+        )
+        .unwrap();
+
+        assert!(!source.exists());
+        assert_eq!(fs::read(&target).unwrap(), b"destination event");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn failed_source_removal_rolls_back_destination() {
+        let (source, target, directory) = test_paths("remove-failed");
+        fs::write(&source, b"original event").unwrap();
+
+        let result = persist_cross_calendar_move(
+            &target,
+            None,
+            b"destination event",
+            &source,
+            b"original event",
+            None,
+            save,
+            |_, _| Err(CalendarError::Invalid("injected removal failure".into())),
+        );
+
+        assert!(result.is_err());
+        assert_eq!(fs::read(&source).unwrap(), b"original event");
+        assert!(!target.exists());
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -794,7 +894,7 @@ mod tests {
             updated_target,
             &source,
             original_source,
-            updated_source,
+            Some(updated_source),
             |path, original, updated| {
                 writes += 1;
                 if writes == 2 {
@@ -804,6 +904,7 @@ mod tests {
                     save(path, original, updated)
                 }
             },
+            remove_if_unchanged,
         );
 
         assert!(

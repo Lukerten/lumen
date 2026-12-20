@@ -5,7 +5,8 @@ use std::{
 };
 
 use calendar::{
-    CalendarError, EventDraft, EventPatch, RecurrenceScope, add_event, edit_event, move_event,
+    CalendarError, EventDraft, EventPatch, RecurrenceScope, add_event, delete_event, edit_event,
+    move_event,
 };
 
 struct Fixture(PathBuf);
@@ -57,9 +58,8 @@ fn moving_with_edits_commits_the_patch_in_the_destination_calendar() {
     )
     .unwrap();
 
-    let source = fs::read_to_string(fixture.calendar_file()).unwrap();
+    assert!(!fixture.calendar_file().exists());
     let destination = fs::read_to_string(fixture.0.join("home/events.ics")).unwrap();
-    assert!(!source.contains("move-edit@example.test"));
     assert!(destination.contains("SUMMARY:Moved review"));
     assert!(destination.contains("DESCRIPTION:Updated notes"));
     assert!(destination.contains("DTSTART;VALUE=DATE:20260320"));
@@ -67,7 +67,7 @@ fn moving_with_edits_commits_the_patch_in_the_destination_calendar() {
 }
 
 #[test]
-fn conflicting_destination_timezone_rejects_move_without_writing_either_calendar() {
+fn move_keeps_timezone_definitions_in_its_dedicated_resource() {
     let fixture = Fixture::new();
     let destination = fixture.0.join("home");
     fs::create_dir_all(&destination).unwrap();
@@ -91,7 +91,7 @@ fn conflicting_destination_timezone_rejects_move_without_writing_either_calendar
     fs::write(&source_path, source_bytes).unwrap();
     fs::write(&destination_path, destination_bytes).unwrap();
 
-    let error = move_event(
+    let moved = move_event(
         fixture.root(),
         "work",
         Some("home"),
@@ -103,16 +103,15 @@ fn conflicting_destination_timezone_rejects_move_without_writing_either_calendar
             ..EventPatch::default()
         },
     )
-    .unwrap_err();
-
-    assert!(
-        matches!(error, CalendarError::Invalid(message) if message.contains("conflicting VTIMEZONE"))
-    );
-    assert_eq!(fs::read(source_path).unwrap(), source_bytes.as_bytes());
+    .unwrap();
+    assert!(!source_path.exists());
     assert_eq!(
         fs::read(destination_path).unwrap(),
         destination_bytes.as_bytes()
     );
+    let moved_text = fs::read_to_string(moved.path).unwrap();
+    assert!(moved_text.contains("TZID:Test/Zone"));
+    assert!(moved_text.contains("SUMMARY:Must not be written"));
 }
 
 #[test]
@@ -148,12 +147,81 @@ fn moving_into_a_uid_collision_preserves_both_events() {
     .unwrap();
 
     assert_ne!(moved.uid, "collision@example.test");
-    let source = fs::read_to_string(fixture.calendar_file()).unwrap();
+    assert!(!fixture.calendar_file().exists());
     let destination = fs::read_to_string(destination_path).unwrap();
-    assert!(!source.contains("collision@example.test"));
+    let moved_resource = fs::read_to_string(moved.path).unwrap();
     assert!(destination.contains("SUMMARY:Destination event"));
-    assert!(destination.contains(&format!("UID:{}", moved.uid)));
-    assert!(destination.contains("SUMMARY:Moved event"));
+    assert!(moved_resource.contains(&format!("UID:{}", moved.uid)));
+    assert!(moved_resource.contains("SUMMARY:Moved event"));
+}
+
+#[test]
+fn adding_event_does_not_append_to_an_unrelated_resource() {
+    let fixture = Fixture::new();
+    fs::write(
+        fixture.calendar_file(),
+        concat!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//Calendar//EN\r\n",
+            "BEGIN:VEVENT\r\nUID:existing@example.test\r\nDTSTAMP:20260301T000000Z\r\n",
+            "DTSTART;VALUE=DATE:20260310\r\nDTEND;VALUE=DATE:20260311\r\nSUMMARY:Existing\r\n",
+            "END:VEVENT\r\nEND:VCALENDAR\r\n"
+        ),
+    )
+    .unwrap();
+    let created = add_event(fixture.root(), "work", &draft("new@example.test")).unwrap();
+    let original = fs::read_to_string(fixture.calendar_file()).unwrap();
+    let added = fs::read_to_string(created.path).unwrap();
+    assert!(original.contains("UID:existing@example.test"));
+    assert!(!original.contains("UID:new@example.test"));
+    assert!(added.contains("UID:new@example.test"));
+}
+
+#[test]
+fn deleting_the_only_event_removes_its_resource() {
+    let fixture = Fixture::new();
+    let created = add_event(fixture.root(), "work", &draft("delete@example.test")).unwrap();
+    delete_event(fixture.root(), "work", "delete@example.test", None, None).unwrap();
+    assert!(!created.path.exists());
+}
+
+#[test]
+fn moving_into_calendar_with_unrelated_uid_uses_a_dedicated_resource() {
+    let fixture = Fixture::new();
+    let destination = fixture.0.join("home");
+    fs::create_dir_all(&destination).unwrap();
+    add_event(fixture.root(), "work", &draft("moving@example.test")).unwrap();
+    let unrelated = destination.join("existing.ics");
+    fs::write(
+        &unrelated,
+        concat!(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Test//Calendar//EN\r\n",
+            "BEGIN:VEVENT\r\nUID:unrelated@example.test\r\nDTSTAMP:20260301T000000Z\r\n",
+            "DTSTART;VALUE=DATE:20260310\r\nDTEND;VALUE=DATE:20260311\r\nSUMMARY:Unrelated\r\n",
+            "END:VEVENT\r\nEND:VCALENDAR\r\n"
+        ),
+    )
+    .unwrap();
+    let moved = move_event(
+        fixture.root(),
+        "work",
+        Some("home"),
+        "moving@example.test",
+        None,
+        None,
+        &EventPatch::default(),
+    )
+    .unwrap();
+    assert_ne!(moved.path, unrelated);
+    assert!(
+        fs::read_to_string(unrelated)
+            .unwrap()
+            .contains("UID:unrelated@example.test")
+    );
+    assert!(
+        fs::read_to_string(moved.path)
+            .unwrap()
+            .contains("UID:moving@example.test")
+    );
 }
 
 impl Drop for Fixture {
