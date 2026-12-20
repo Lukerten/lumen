@@ -14,16 +14,20 @@ Item {
 
     readonly property var popupModel: notificationModel
     readonly property int popupLimit: Math.max(0, Config.notificationsMaxVisible)
-    readonly property int popupOverflowCount: Math.max(0, popupItems.length - popupLimit)
+    readonly property int popupOverflowCount: Math.max(0, popupCandidates.length - popupLimit)
     property var popupItems: []
     property var activeItems: []
     property var historyItems: []
     readonly property var centerItems: activeItems.concat(historyItems)
+    readonly property bool centerOpen: PopupCoordinator.activePopup?.menuName === "notification" && PopupCoordinator.activePopup.opened
+    readonly property var popupCandidates: centerOpen ? [] : popupItems.filter(item => !centerSeen.has(entryKey(item)))
+    property var centerSeen: new Set()
     property bool zen: false
     property bool connected: false
 
-    onPopupItemsChanged: updatePopupModel()
+    onPopupCandidatesChanged: updatePopupModel()
     onPopupLimitChanged: updatePopupModel()
+    onCenterOpenChanged: acknowledgeCenterItems()
 
     function toggleZen() {
         if (connected)
@@ -55,6 +59,29 @@ Item {
         run(["notifyctl", "action", String(id), key]);
     }
 
+    function entryKey(item) {
+        return `${item.id}:${item.generation}`;
+    }
+
+    function acknowledgeCenterItems() {
+        if (!centerOpen)
+            return;
+
+        const seen = centerSeen;
+        const entries = [];
+        for (const item of activeItems) {
+            if ((item.lifecycle !== "ready" && item.lifecycle !== "held") || item.generation === undefined)
+                continue;
+            const key = entryKey(item);
+            if (!seen.has(key)) {
+                seen.add(key);
+                entries.push(key);
+            }
+        }
+        if (entries.length)
+            run(["notifyctl", "seen-in-center"].concat(entries));
+    }
+
     function applySnapshot(line) {
         let snapshot;
         try {
@@ -72,12 +99,15 @@ Item {
         historyItems = snapshot.history ?? [];
         connected = true;
         popupItems = snapshot.notifications;
+        const stillPending = activeItems.filter(item => item.lifecycle !== "retained" && centerSeen.has(entryKey(item)));
+        centerSeen = new Set(stillPending.map(entryKey));
+        acknowledgeCenterItems();
     }
 
     function updatePopupModel() {
-        const visibleCount = Math.min(popupItems.length, popupLimit);
+        const visibleCount = Math.min(popupCandidates.length, popupLimit);
         for (let index = 0; index < visibleCount; index++)
-            updatePopupRow(index, popupItems[index]);
+            updatePopupRow(index, popupCandidates[index]);
         if (notificationModel.count > visibleCount)
             notificationModel.remove(visibleCount, notificationModel.count - visibleCount);
     }
@@ -128,6 +158,7 @@ Item {
             root.activeItems = [];
             root.historyItems = [];
             root.zen = false;
+            root.centerSeen = new Set();
             root.popupItems = [];
             if (Config.serviceEnable("notify"))
                 reconnect.start();

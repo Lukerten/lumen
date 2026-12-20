@@ -181,6 +181,30 @@ ShellRoot {
             check(!menu.opened, "Escape must still work after an update");
         }
 
+        function checkCenterDelivery(menu) {
+            const first = Object.assign(entry(50, "Chat"), { generation: "1", lifecycle: "ready" });
+            const next = Object.assign(entry(51, "Chat"), { generation: "1", lifecycle: "ready" });
+            const held = Object.assign(entry(52, "Chat"), { generation: "1", lifecycle: "held" });
+            const send = (notifications, held = [], retained = []) => NotificationRuntime.applySnapshot(JSON.stringify({
+                type: "snapshot",
+                notifications,
+                held,
+                retained
+            }));
+
+            menu.open();
+            send([first], [held]);
+            check(NotificationRuntime.centerItems.length === 2, "Open center must receive new notifications immediately");
+            check(NotificationRuntime.popupModel.count === 0, "Open center must suppress popups");
+            menu.close();
+            check(NotificationRuntime.popupModel.count === 0, "Closing must not replay entries pending acknowledgment");
+
+            const retained = Object.assign({}, first, { lifecycle: "retained" });
+            const retainedHeld = Object.assign({}, held, { lifecycle: "retained" });
+            send([next], [], [retained, retainedHeld]);
+            check(NotificationRuntime.popupModel.count === 1, "New entries must use popups again after closing");
+        }
+
         function run() {
             try {
                 NotificationRuntime.connected = true;
@@ -194,6 +218,7 @@ ShellRoot {
                 checkClearSnapshot(menu);
                 checkScroll(menu);
                 checkUpdatedList(menu);
+                checkCenterDelivery(menu);
                 keys.wait(100);
                 console.log("notification keyboard checks passed");
             } catch (error) {
