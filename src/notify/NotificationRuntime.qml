@@ -142,7 +142,7 @@ Item {
     Process {
         id: watcher
 
-        command: ["notifyctl", "watch"]
+        command: ["notifyd", "--client"]
         running: Config.serviceEnable("notify")
 
         stdout: SplitParser {
@@ -150,7 +150,7 @@ Item {
         }
 
         stderr: SplitParser {
-            onRead: line => console.warn("notifyctl:", line)
+            onRead: line => console.warn("notifyd --client:", line)
         }
 
         onExited: {

@@ -1,16 +1,16 @@
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::{
     collections::BTreeMap,
-    fs::{self, File, OpenOptions},
-    io::{self, Write},
+    ffi::OsString,
+    fs, io,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
 };
+
+use config::{config_home_from, write_atomic};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 const CONFIG_VERSION: u8 = 1;
 const CONFIG_FILE: &str = "lumen/notify.yaml";
-static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -60,6 +60,9 @@ impl NotificationConfig {
     pub fn save(&self, path: &Path) -> io::Result<()> {
         let contents = serde_saphyr::to_string(self)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
         write_atomic(path, contents.as_bytes())
     }
 }
@@ -68,51 +71,8 @@ pub fn notification_config_path() -> io::Result<PathBuf> {
     config_path_from(|name| std::env::var_os(name))
 }
 
-fn config_path_from(lookup: impl Fn(&str) -> Option<std::ffi::OsString>) -> io::Result<PathBuf> {
-    let config_home = lookup("XDG_CONFIG_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            lookup("HOME")
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from)
-                .map(|home| home.join(".config"))
-        })
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set"))?;
-    Ok(config_home.join(CONFIG_FILE))
-}
-
-fn write_atomic(path: &Path, contents: &[u8]) -> io::Result<()> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "config path has no parent"))?;
-    fs::create_dir_all(parent)?;
-
-    let file_name = path
-        .file_name()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "config path has no filename"))?
-        .to_string_lossy();
-    let temp_path = parent.join(format!(
-        ".{file_name}.{}.{}.tmp",
-        std::process::id(),
-        TEMP_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-
-    let result = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp_path)?;
-        file.write_all(contents)?;
-        file.sync_all()?;
-        fs::rename(&temp_path, path)?;
-        File::open(parent)?.sync_all()
-    })();
-
-    if result.is_err() {
-        let _ = fs::remove_file(temp_path);
-    }
-    result
+fn config_path_from(lookup: impl Fn(&str) -> Option<OsString>) -> io::Result<PathBuf> {
+    Ok(config_home_from(lookup)?.join(CONFIG_FILE))
 }
 
 #[cfg(test)]

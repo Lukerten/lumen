@@ -1,4 +1,5 @@
 use super::*;
+use dbus::{FREEDESKTOP_INTERFACE, control::ControlProxy};
 use futures_util::StreamExt;
 use std::{
     collections::HashMap,
@@ -11,11 +12,15 @@ use std::{
 use zbus::{Proxy, zvariant::OwnedValue};
 
 #[test]
-fn verbose_flag_is_optional_and_rejects_unknown_arguments() {
-    assert!(!parse_verbose_flag(Vec::<String>::new()).unwrap());
-    assert!(parse_verbose_flag(["--verbose".to_owned()]).unwrap());
-    assert!(parse_verbose_flag(["-v".to_owned()]).unwrap());
-    assert!(parse_verbose_flag(["--unexpected".to_owned()]).is_err());
+fn args_default_to_server_and_accept_client_and_verbose_flags() {
+    let defaults = parse_args(Vec::<String>::new()).unwrap();
+    assert!(!defaults.client);
+    assert!(!defaults.verbose);
+    assert!(parse_args(["--verbose".into()]).unwrap().verbose);
+    let client = parse_args(["--client".into(), "-v".into()]).unwrap();
+    assert!(client.client);
+    assert!(client.verbose);
+    assert!(parse_args(["--unexpected".into()]).is_err());
 }
 
 struct PrivateBus(Child);
@@ -67,7 +72,7 @@ impl Drop for TestConfig {
     }
 }
 
-async fn assert_notification_bodies(proxy: &Proxy<'_>, control: &Proxy<'_>) {
+async fn assert_notification_bodies(proxy: &Proxy<'_>, control: &ControlProxy<'_>) {
     let cases = [
         (
             "Fish & chips, 2 < 3 > 1",
@@ -97,7 +102,7 @@ async fn assert_notification_bodies(proxy: &Proxy<'_>, control: &Proxy<'_>) {
             0i32,
         );
         let id: u32 = proxy.call("Notify", &args).await.unwrap();
-        let snapshot: String = control.call("GetSnapshot", &()).await.unwrap();
+        let snapshot = control.get_snapshot().await.unwrap();
         let snapshot: serde_json::Value = serde_json::from_str(&snapshot).unwrap();
         let notification = snapshot["notifications"]
             .as_array()
@@ -137,32 +142,17 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         server_service.clone(),
         server_service.subscribe(),
     ));
-    server
-        .request_name("org.freedesktop.Notifications")
-        .await
-        .unwrap();
+    server.request_name(SERVICE).await.unwrap();
     let client = zbus::connection::Builder::address(address.as_str())
         .unwrap()
         .build()
         .await
         .unwrap();
-    let proxy = Proxy::new(
-        &client,
-        "org.freedesktop.Notifications",
-        OBJECT_PATH,
-        "org.freedesktop.Notifications",
-    )
-    .await
-    .unwrap();
-    let control = Proxy::new(
-        &client,
-        "org.freedesktop.Notifications",
-        OBJECT_PATH,
-        "org.lumen.Notifications.Control1",
-    )
-    .await
-    .unwrap();
-    let mut state_changed = control.receive_signal("StateChanged").await.unwrap();
+    let proxy = Proxy::new(&client, SERVICE, OBJECT_PATH, FREEDESKTOP_INTERFACE)
+        .await
+        .unwrap();
+    let control = ControlProxy::new(&client).await.unwrap();
+    let mut state_changed = control.receive_state_changed().await.unwrap();
     let info: (String, String, String, String) =
         proxy.call("GetServerInformation", &()).await.unwrap();
     assert_eq!(info.0, "Lumen notifyd");
@@ -182,16 +172,16 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         &hints,
         0i32,
     );
-    assert!(!control.call::<_, _, bool>("GetZen", &()).await.unwrap());
-    let _: () = control.call("SetZen", &(true,)).await.unwrap();
-    assert!(control.call::<_, _, bool>("GetZen", &()).await.unwrap());
+    assert!(!control.get_zen().await.unwrap());
+    control.set_zen(true).await.unwrap();
+    assert!(control.get_zen().await.unwrap());
     assert!(Notifications::new(config.0.clone()).unwrap().zen().unwrap());
     let held_id: u32 = proxy.call("Notify", &args).await.unwrap();
     assert_eq!(
         server_service.notification(held_id).unwrap().lifecycle,
         notify::Lifecycle::Held
     );
-    let held_snapshot: String = control.call("GetSnapshot", &()).await.unwrap();
+    let held_snapshot = control.get_snapshot().await.unwrap();
     let held_snapshot: serde_json::Value = serde_json::from_str(&held_snapshot).unwrap();
     assert_eq!(held_snapshot["zen"], true);
     assert!(
@@ -202,25 +192,22 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
     );
     assert_eq!(held_snapshot["held"][0]["id"], held_id);
     assert!(held_snapshot["held"][0]["receivedAtMs"].as_u64().unwrap() > 0);
-    let _: () = control.call("ToggleZen", &()).await.unwrap();
+    control.toggle_zen().await.unwrap();
     assert!(!Notifications::new(config.0.clone()).unwrap().zen().unwrap());
-    assert!(!control.call::<_, _, bool>("GetZen", &()).await.unwrap());
+    assert!(!control.get_zen().await.unwrap());
     assert_eq!(
         server_service.notification(held_id).unwrap().lifecycle,
         notify::Lifecycle::Ready
     );
-    let ready_snapshot: String = control.call("GetSnapshot", &()).await.unwrap();
+    let ready_snapshot = control.get_snapshot().await.unwrap();
     let ready_snapshot: serde_json::Value = serde_json::from_str(&ready_snapshot).unwrap();
     assert_eq!(ready_snapshot["zen"], false);
     assert!(ready_snapshot["held"].as_array().unwrap().is_empty());
     let ready_snapshot = ready_snapshot["notifications"].as_array().unwrap();
     assert_eq!(ready_snapshot[0]["id"], held_id);
     assert_eq!(ready_snapshot[0]["lifecycle"], "ready");
-    let _: () = control
-        .call("Presented", &(held_id, 5_000u32))
-        .await
-        .unwrap();
-    let presented_snapshot: String = control.call("GetSnapshot", &()).await.unwrap();
+    control.presented(held_id, 5_000).await.unwrap();
+    let presented_snapshot = control.get_snapshot().await.unwrap();
     let presented_snapshot: serde_json::Value = serde_json::from_str(&presented_snapshot).unwrap();
     assert_eq!(
         presented_snapshot["notifications"][0]["lifecycle"],
@@ -230,7 +217,7 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         .await
         .unwrap()
         .unwrap();
-    let snapshot: String = update.body().deserialize().unwrap();
+    let snapshot = update.args().unwrap().snapshot;
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&snapshot).unwrap()["type"],
         "snapshot"
@@ -261,8 +248,8 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         "open"
     );
     let mut action_invoked = proxy.receive_signal("ActionInvoked").await.unwrap();
-    let _: () = control.call("Presented", &(id, 5_000u32)).await.unwrap();
-    let _: () = control.call("InvokeAction", &(id, "open")).await.unwrap();
+    control.presented(id, 5_000).await.unwrap();
+    control.invoke_action(id, "open").await.unwrap();
     let action_signal = tokio::time::timeout(Duration::from_secs(2), action_invoked.next())
         .await
         .unwrap()
@@ -295,14 +282,8 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
     );
     let resident_id: u32 = proxy.call("Notify", &resident_args).await.unwrap();
     let mut resident_action_invoked = proxy.receive_signal("ActionInvoked").await.unwrap();
-    let _: () = control
-        .call("Presented", &(resident_id, 5_000u32))
-        .await
-        .unwrap();
-    let _: () = control
-        .call("InvokeAction", &(resident_id, "open"))
-        .await
-        .unwrap();
+    control.presented(resident_id, 5_000).await.unwrap();
+    control.invoke_action(resident_id, "open").await.unwrap();
     let resident_action_signal =
         tokio::time::timeout(Duration::from_secs(2), resident_action_invoked.next())
             .await
@@ -523,14 +504,9 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         .build()
         .await
         .unwrap();
-    let disconnected_proxy = Proxy::new(
-        &disconnected,
-        "org.freedesktop.Notifications",
-        OBJECT_PATH,
-        "org.freedesktop.Notifications",
-    )
-    .await
-    .unwrap();
+    let disconnected_proxy = Proxy::new(&disconnected, SERVICE, OBJECT_PATH, FREEDESKTOP_INTERFACE)
+        .await
+        .unwrap();
     let owned_by_primary_args = (
         "primary",
         0u32,
@@ -584,10 +560,7 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         30i32,
     );
     let timed_id: u32 = proxy.call("Notify", &timeout_args).await.unwrap();
-    let _: () = control
-        .call("Presented", &(timed_id, 5_000u32))
-        .await
-        .unwrap();
+    control.presented(timed_id, 5_000).await.unwrap();
     let timed_closed = tokio::time::timeout(Duration::from_secs(2), closed.next())
         .await
         .unwrap()
@@ -597,7 +570,7 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         (timed_id, 1)
     );
     assert!(server_service.notification(timed_id).is_none());
-    let history_snapshot: String = control.call("GetSnapshot", &()).await.unwrap();
+    let history_snapshot = control.get_snapshot().await.unwrap();
     let history_snapshot: serde_json::Value = serde_json::from_str(&history_snapshot).unwrap();
     assert!(
         history_snapshot["history"]
@@ -613,8 +586,8 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
             .iter()
             .any(|item| item["id"] == timed_id)
     );
-    let _: () = control.call("Clear", &(timed_id,)).await.unwrap();
-    let cleared_snapshot: String = control.call("GetSnapshot", &()).await.unwrap();
+    control.clear(timed_id).await.unwrap();
+    let cleared_snapshot = control.get_snapshot().await.unwrap();
     let cleared_snapshot: serde_json::Value = serde_json::from_str(&cleared_snapshot).unwrap();
     assert!(
         !cleared_snapshot["history"]
@@ -635,7 +608,7 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         0i32,
     );
     let dismiss_id: u32 = proxy.call("Notify", &dismiss_args).await.unwrap();
-    let _: () = control.call("Dismiss", &(dismiss_id,)).await.unwrap();
+    control.dismiss(dismiss_id).await.unwrap();
     let dismissed = tokio::time::timeout(Duration::from_secs(2), closed.next())
         .await
         .unwrap()
@@ -645,7 +618,7 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         (dismiss_id, 2)
     );
     assert!(server_service.notification(dismiss_id).is_none());
-    let dismissed_snapshot: String = control.call("GetSnapshot", &()).await.unwrap();
+    let dismissed_snapshot = control.get_snapshot().await.unwrap();
     let dismissed_snapshot: serde_json::Value = serde_json::from_str(&dismissed_snapshot).unwrap();
     assert!(
         dismissed_snapshot["history"]
@@ -655,8 +628,8 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
             .any(|item| item["id"] == dismiss_id)
     );
 
-    let _: () = control
-        .call("DismissMany", &(vec![owned_id, dismiss_id, primary_id],))
+    control
+        .dismiss_many(&[owned_id, dismiss_id, primary_id])
         .await
         .unwrap();
     for id in [owned_id, primary_id] {
@@ -670,19 +643,19 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
 
     let center_id: u32 = proxy.call("Notify", &args).await.unwrap();
     let generation = server_service.notification(center_id).unwrap().generation;
-    let _: () = control
-        .call("SeenInCenter", &(vec![(center_id, generation - 1)],))
+    control
+        .seen_in_center(&[(center_id, generation - 1)])
         .await
         .unwrap();
     assert_eq!(
         server_service.notification(center_id).unwrap().lifecycle,
         notify::Lifecycle::Ready
     );
-    let _: () = control
-        .call("SeenInCenter", &(vec![(center_id, generation)],))
+    control
+        .seen_in_center(&[(center_id, generation)])
         .await
         .unwrap();
-    let snapshot: String = control.call("GetSnapshot", &()).await.unwrap();
+    let snapshot = control.get_snapshot().await.unwrap();
     let snapshot: serde_json::Value = serde_json::from_str(&snapshot).unwrap();
     assert!(
         snapshot["retained"]
@@ -704,4 +677,18 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
             .is_err(),
         "delivery to the center must not close the notification"
     );
+
+    control.clear_many(&[center_id, dismiss_id]).await.unwrap();
+    let snapshot = control.get_snapshot().await.unwrap();
+    let snapshot: serde_json::Value = serde_json::from_str(&snapshot).unwrap();
+    for (group, id) in [("retained", center_id), ("history", dismiss_id)] {
+        assert!(
+            !snapshot[group]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item["id"] == id),
+            "bulk clear should remove notification {id} from {group}",
+        );
+    }
 }

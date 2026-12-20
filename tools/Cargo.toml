@@ -6,6 +6,8 @@ members = [
   "apps/notifyctl",
   "apps/notifyd",
   "crates/calendar",
+  "crates/config",
+  "crates/dbus",
   "crates/notify",
   "crates/watcher",
 ]
@@ -15,6 +17,8 @@ resolver = "3"
 [workspace.dependencies]
 base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
+config = { path = "crates/config" }
+dbus = { path = "crates/dbus" }
 fs4 = "1"
 ical-rs = "0.7.3"
 image = { version = "0.25", default-features = false, features = ["png"] }

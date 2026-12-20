@@ -1,10 +1,6 @@
 use clap::{Parser, Subcommand, ValueEnum};
-use futures_util::StreamExt;
-use zbus::{Connection, Proxy};
-
-const SERVICE: &str = "org.freedesktop.Notifications";
-const OBJECT_PATH: &str = "/org/freedesktop/Notifications";
-const CONTROL_INTERFACE: &str = "org.lumen.Notifications.Control1";
+use dbus::control::ControlProxy;
+use zbus::Connection;
 
 #[derive(Debug, Parser)]
 #[command(version, about = "Control Lumen notification service")]
@@ -61,48 +57,44 @@ enum ZenCommand {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
     let connection = Connection::session().await?;
-    let proxy = Proxy::new(&connection, SERVICE, OBJECT_PATH, CONTROL_INTERFACE).await?;
+    let proxy = ControlProxy::new(&connection).await?;
 
     match args.command {
         Command::Zen {
             mode: ZenCommand::Status,
         } => {
-            let enabled: bool = proxy.call("GetZen", &()).await?;
+            let enabled = proxy.get_zen().await?;
             println!("{}", if enabled { "enabled" } else { "disabled" });
         }
         Command::Zen {
             mode: ZenCommand::Enable,
         } => {
-            let _: () = proxy.call("SetZen", &(true,)).await?;
+            proxy.set_zen(true).await?;
         }
         Command::Zen {
             mode: ZenCommand::Disable,
         } => {
-            let _: () = proxy.call("SetZen", &(false,)).await?;
+            proxy.set_zen(false).await?;
         }
         Command::Zen {
             mode: ZenCommand::Toggle,
         } => {
-            let _: () = proxy.call("ToggleZen", &()).await?;
+            proxy.toggle_zen().await?;
         }
         Command::Snapshot => {
-            let snapshot: String = proxy.call("GetSnapshot", &()).await?;
+            let snapshot = proxy.get_snapshot().await?;
             println!("{snapshot}");
         }
         Command::Watch => {
-            let mut changes = proxy.receive_signal("StateChanged").await?;
-            let snapshot: String = proxy.call("GetSnapshot", &()).await?;
-            println!("{snapshot}");
-            while let Some(message) = changes.next().await {
-                let snapshot: String = message.body().deserialize()?;
-                println!("{snapshot}");
-            }
+            proxy
+                .watch_snapshots(|snapshot| println!("{snapshot}"))
+                .await?;
         }
         Command::Presented {
             id,
             default_timeout_ms,
         } => {
-            let _: () = proxy.call("Presented", &(id, default_timeout_ms)).await?;
+            proxy.presented(id, default_timeout_ms).await?;
         }
         Command::SeenInCenter { entries } => {
             let entries = entries
@@ -112,24 +104,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Ok((id.parse::<u32>()?, generation.parse::<u64>()?))
                 })
                 .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
-            let _: () = proxy.call("SeenInCenter", &(entries,)).await?;
+            proxy.seen_in_center(&entries).await?;
         }
         Command::Dismiss { ids } => {
             if let [id] = ids.as_slice() {
-                let _: () = proxy.call("Dismiss", &(id,)).await?;
+                proxy.dismiss(*id).await?;
             } else {
-                let _: () = proxy.call("DismissMany", &(ids,)).await?;
+                proxy.dismiss_many(&ids).await?;
             }
         }
         Command::Clear { ids } => {
             if let [id] = ids.as_slice() {
-                let _: () = proxy.call("Clear", &(id,)).await?;
+                proxy.clear(*id).await?;
             } else {
-                let _: () = proxy.call("ClearMany", &(ids,)).await?;
+                proxy.clear_many(&ids).await?;
             }
         }
         Command::Action { id, key } => {
-            let _: () = proxy.call("InvokeAction", &(id, key)).await?;
+            proxy.invoke_action(id, &key).await?;
         }
     }
 

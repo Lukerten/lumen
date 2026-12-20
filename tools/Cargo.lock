@@ -793,6 +793,7 @@ checksum = "cd17eb909a8c6a894926bfcc3400a4bb0e732f5a57d37b1f14e8b29e329bace8"
 name = "calendar"
 version = "0.1.0"
 dependencies = [
+ "config",
  "fs4",
  "ical-rs",
  "jiff 1.1.1",
@@ -809,6 +810,7 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "calendar",
+ "config",
  "gpui",
  "gpui_platform",
  "jiff 1.1.1",
@@ -834,8 +836,8 @@ name = "calendard"
 version = "0.1.0"
 dependencies = [
  "calendar",
+ "dbus",
  "watcher",
- "zbus 5.19.0",
 ]
 
 [[package]]
@@ -1046,6 +1048,10 @@ checksum = "4ca0197aee26d1ae37445ee532fefce43251d24cc7c166799f4d46817f1d3973"
 dependencies = [
  "crossbeam-utils",
 ]
+
+[[package]]
+name = "config"
+version = "0.1.0"
 
 [[package]]
 name = "console_error_panic_hook"
@@ -1323,6 +1329,14 @@ name = "data-url"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
+
+[[package]]
+name = "dbus"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "zbus 5.19.0",
+]
 
 [[package]]
 name = "deranged"
@@ -3565,6 +3579,7 @@ name = "notify"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "config",
  "image",
  "serde",
  "serde-saphyr",
@@ -3619,7 +3634,7 @@ name = "notifyctl"
 version = "0.1.0"
 dependencies = [
  "clap",
- "futures-util",
+ "dbus",
  "tokio",
  "zbus 5.19.0",
 ]
@@ -3628,6 +3643,7 @@ dependencies = [
 name = "notifyd"
 version = "0.1.0"
 dependencies = [
+ "dbus",
  "futures-util",
  "notify 0.1.0",
  "serde_json",

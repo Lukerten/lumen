@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fs,
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
@@ -7,6 +7,7 @@ use std::{
 };
 
 use calendar::{CalendarPaths, Reminder, ReminderId, ReminderSchedule};
+use dbus::freedesktop::{Notification, NotificationSender};
 use watcher::{Change, FileWatcher, WatchPath};
 
 const DAY: i64 = 86_400;
@@ -34,47 +35,12 @@ fn parse_verbose_flag(args: impl IntoIterator<Item = String>) -> Result<bool, St
     Ok(verbose)
 }
 
-struct Notifier {
-    connection: zbus::blocking::Connection,
-}
-
-impl Notifier {
-    fn connect() -> Result<Self, zbus::Error> {
-        Ok(Self {
-            connection: zbus::blocking::Connection::session()?,
-        })
-    }
-
-    fn notify(&self, reminder: &Reminder) -> Result<(), zbus::Error> {
-        let proxy = zbus::blocking::Proxy::new(
-            &self.connection,
-            "org.freedesktop.Notifications",
-            "/org/freedesktop/Notifications",
-            "org.freedesktop.Notifications",
-        )?;
-        let actions: [&str; 0] = [];
-        let hints = std::collections::HashMap::<String, zbus::zvariant::OwnedValue>::new();
-        let body = format!("{} · {}", reminder.calendar_name, reminder.time_context);
-        let args = (
-            "Lumen Calendar",
-            0u32,
-            "calendar",
-            reminder.title.as_str(),
-            body.as_str(),
-            &actions,
-            hints,
-            -1i32,
-        );
-        let _: u32 = proxy.call("Notify", &args)?;
-        Ok(())
-    }
-}
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let verbose = parse_verbose_flag(std::env::args().skip(1)).map_err(std::io::Error::other)?;
     VERBOSE.store(verbose, Ordering::Relaxed);
     verbose_log(format_args!("starting"));
-    let notifier = Notifier::connect()?;
+    let notifier = NotificationSender::session()?;
+    let hints = HashMap::new();
     let CalendarPaths {
         root,
         config: settings,
@@ -101,7 +67,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     loop {
         let now = now_seconds()?;
         let next = deliver_due(&schedule, now, &mut delivered, |reminder| {
-            notifier.notify(reminder)
+            let body = format!("{} · {}", reminder.calendar_name, reminder.time_context);
+            notifier
+                .send(&Notification {
+                    app_name: "Lumen Calendar",
+                    replaces_id: 0,
+                    app_icon: "calendar",
+                    summary: &reminder.title,
+                    body: &body,
+                    actions: &[],
+                    hints: &hints,
+                    expire_timeout: -1,
+                })
+                .map(|_| ())
         });
         if now >= schedule.until && !schedule.stale {
             from = schedule.until;

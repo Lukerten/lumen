@@ -2,8 +2,9 @@ mod control;
 mod service;
 
 use control::RuntimeControl;
+use dbus::{OBJECT_PATH, SERVICE, control::ControlProxy};
 use notify::notification_config_path;
-use service::{Notifications, OBJECT_PATH};
+use service::Notifications;
 use std::{
     fmt,
     future::pending,
@@ -19,25 +20,40 @@ fn verbose_log(message: fmt::Arguments<'_>) {
     }
 }
 
-fn parse_verbose_flag(args: impl IntoIterator<Item = String>) -> Result<bool, String> {
-    let mut verbose = false;
+#[derive(Default)]
+struct Args {
+    verbose: bool,
+    client: bool,
+}
+
+fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
+    let mut options = Args::default();
     for arg in args {
         match arg.as_str() {
-            "--verbose" | "-v" => verbose = true,
+            "--verbose" | "-v" => options.verbose = true,
+            "--client" => options.client = true,
             _ => {
                 return Err(format!(
-                    "unknown argument: {arg}\nusage: notifyd [--verbose]"
+                    "unknown argument: {arg}\nusage: notifyd [--verbose] [--client]"
                 ));
             }
         }
     }
-    Ok(verbose)
+    Ok(options)
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let verbose = parse_verbose_flag(std::env::args().skip(1)).map_err(std::io::Error::other)?;
-    VERBOSE.store(verbose, Ordering::Relaxed);
+    let args = parse_args(std::env::args().skip(1)).map_err(std::io::Error::other)?;
+    VERBOSE.store(args.verbose, Ordering::Relaxed);
+    if args.client {
+        let connection = Connection::session().await?;
+        let proxy = ControlProxy::new(&connection).await?;
+        proxy
+            .watch_snapshots(|snapshot| println!("{snapshot}"))
+            .await?;
+        return Ok(());
+    }
     verbose_log(format_args!("starting"));
 
     let service = Notifications::new(notification_config_path()?)?;
@@ -58,10 +74,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         service.clone(),
         service.subscribe(),
     ));
-    connection
-        .request_name("org.freedesktop.Notifications")
-        .await?;
-    verbose_log(format_args!("owning org.freedesktop.Notifications"));
+    connection.request_name(SERVICE).await?;
+    verbose_log(format_args!("owning {SERVICE}"));
     pending::<()>().await;
     Ok(())
 }

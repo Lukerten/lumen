@@ -10,6 +10,7 @@ gui = ["dep:gpui", "dep:gpui_platform"]
 [dependencies]
 async-channel = "2"
 calendar = { path = "../../crates/calendar" }
+config.workspace = true
 gpui = { version = "0.3.0", optional = true, default-features = false, features = [
   "font-kit",
   "wayland",

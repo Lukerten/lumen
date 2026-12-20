@@ -80,7 +80,7 @@ impl Default for ResolvedTheme {
 }
 
 pub fn load() -> Result<ResolvedTheme, String> {
-    let dir = calendar::config_home()
+    let dir = config::config_home()
         .map_err(|error| error.to_string())?
         .join("lumen");
     let theme: ThemeFile = read_yaml(dir.join("theme.yaml"), "LUMEN_THEME_JSON")?

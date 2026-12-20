@@ -1,4 +1,5 @@
-use crate::service::{Notifications, OBJECT_PATH};
+use crate::service::Notifications;
+use dbus::OBJECT_PATH;
 use tokio::sync::broadcast;
 use zbus::{Connection, fdo, interface, object_server::SignalEmitter};
 

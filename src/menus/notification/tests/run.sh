@@ -14,12 +14,16 @@ unset WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE
 
 cat >"$scratch/notifyctl" <<'STUB'
 #!/usr/bin/env bash
-if [[ $1 == watch ]]; then
-  exec sleep 15
-fi
 printf '%s\n' "$*" >>"$LUMEN_TEST_COMMANDS"
 STUB
-chmod +x "$scratch/notifyctl"
+
+cat >"$scratch/notifyd" <<'STUB'
+#!/usr/bin/env bash
+[[ $# == 1 && $1 == --client ]] || exit 1
+printf '%s\n' 'notifyd --client' >>"$LUMEN_TEST_COMMANDS"
+exec sleep 15
+STUB
+chmod +x "$scratch/notifyctl" "$scratch/notifyd"
 
 tests=$(dirname "$0")
 cp -r "$tests/../../.." "$scratch/project"
@@ -27,5 +31,5 @@ cp "$tests/shell.qml" "$scratch/project/notification-test.qml"
 timeout 10 quickshell -p "$scratch/project/notification-test.qml" 2>&1 | tee "$scratch/output"
 grep -q 'notification keyboard checks passed' "$scratch/output"
 diff -u \
-	<(printf '%s\n' 'clear 10' 'clear 3 2' 'clear 3 2 1' 'gesture left' 'gesture left' 'gesture left' 'gesture middle' 'seen-in-center 50:1 52:1' 'zen toggle') \
+	<(printf '%s\n' 'clear 10' 'clear 3 2' 'clear 3 2 1' 'gesture left' 'gesture left' 'gesture left' 'gesture middle' 'notifyd --client' 'seen-in-center 50:1 52:1' 'zen toggle') \
 	<(LC_ALL=C sort "$LUMEN_TEST_COMMANDS")

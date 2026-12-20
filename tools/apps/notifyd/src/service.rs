@@ -5,11 +5,11 @@ use std::{
     time::Instant,
 };
 
+use dbus::OBJECT_PATH;
 use notify::{Action, CloseReason, NotificationInput, NotificationStore, Urgency, validate_image};
 use tokio::sync::broadcast;
 use zbus::{fdo, interface, message::Header, object_server::SignalEmitter, zvariant::OwnedValue};
 
-pub const OBJECT_PATH: &str = "/org/freedesktop/Notifications";
 const MAX_HINT_COUNT: usize = 64;
 
 #[derive(Clone)]
