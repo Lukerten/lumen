@@ -4,19 +4,36 @@ use crate::{
     deadline::{PresentationEnd, for_presentation},
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, VecDeque},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
+
+const HISTORY_LIMIT: usize = 100;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ActionOutcome {
+    Resident,
+    Dismissed,
+}
 
 #[derive(Debug, Default)]
 pub struct NotificationStore {
     next_id: u32,
+    generation: u64,
     zen: bool,
     items: BTreeMap<u32, Notification>,
-    history: BTreeMap<u32, Notification>,
+    history: VecDeque<NotificationSnapshot>,
+    history_revision: u64,
 }
 
 impl NotificationStore {
+    pub fn with_generation_seed(seed: u64) -> Self {
+        Self {
+            generation: seed,
+            ..Self::default()
+        }
+    }
+
     pub fn set_zen(&mut self, zen: bool) -> Vec<NotificationEvent> {
         self.zen = zen;
         if zen {
@@ -58,10 +75,7 @@ impl NotificationStore {
         } else {
             is_replacement
         };
-        let generation = self
-            .items
-            .get(&id)
-            .map_or(1, |item| item.generation.wrapping_add(1));
+        self.generation = self.generation.wrapping_add(1);
         let lifecycle = if self.zen && input.urgency != Urgency::Critical {
             Lifecycle::Held
         } else {
@@ -77,7 +91,7 @@ impl NotificationStore {
             input,
             lifecycle,
             deadline: None,
-            generation,
+            generation: self.generation,
         };
         self.items.insert(id, notification);
         let event = if is_replacement == 0 {
@@ -90,7 +104,8 @@ impl NotificationStore {
     fn allocate_id(&mut self) -> u32 {
         loop {
             self.next_id = self.next_id.wrapping_add(1).max(1);
-            if !self.items.contains_key(&self.next_id) && !self.history.contains_key(&self.next_id)
+            if !self.items.contains_key(&self.next_id)
+                && !self.history.iter().any(|entry| entry.id == self.next_id)
             {
                 return self.next_id;
             }
@@ -125,8 +140,7 @@ impl NotificationStore {
         if item.generation != generation || item.lifecycle == Lifecycle::Retained {
             return false;
         }
-        item.lifecycle = Lifecycle::Retained;
-        item.deadline = None;
+        Self::retain(item);
         true
     }
 
@@ -150,26 +164,32 @@ impl NotificationStore {
         }
         self.close(id, reason)
     }
-    pub fn dismiss(&mut self, id: u32) -> Option<(Notification, NotificationEvent)> {
-        self.items.remove(&id).map(|notification| {
-            self.history.insert(id, notification.clone());
-            (
-                notification,
-                NotificationEvent::Closed {
-                    id,
-                    reason: CloseReason::Dismissed,
-                },
-            )
-        })
+    pub fn dismiss(&mut self, id: u32) -> Option<NotificationEvent> {
+        let (notification, event) = self.close(id, CloseReason::Dismissed)?;
+        self.archive(notification);
+        Some(event)
     }
-    pub fn invoke_action(&self, id: u32, key: &str) -> Option<bool> {
+    pub fn invoke_action(
+        &mut self,
+        id: u32,
+        generation: Option<u64>,
+        key: &str,
+    ) -> Option<ActionOutcome> {
         let notification = self.items.get(&id)?;
-        notification
-            .input
-            .actions
-            .iter()
-            .any(|action| action.key == key)
-            .then_some(notification.input.resident)
+        if generation.is_some_and(|generation| notification.generation != generation)
+            || !notification
+                .input
+                .actions
+                .iter()
+                .any(|action| action.key == key)
+        {
+            return None;
+        }
+        if notification.input.resident {
+            return Some(ActionOutcome::Resident);
+        }
+        self.dismiss(id)?;
+        Some(ActionOutcome::Dismissed)
     }
     pub fn close_sender(&mut self, sender: &str) -> Vec<(Notification, NotificationEvent)> {
         let ids = self
@@ -194,12 +214,11 @@ impl NotificationStore {
             return None;
         }
         if deadline.end == PresentationEnd::Retain {
-            item.lifecycle = Lifecycle::Retained;
-            item.deadline = None;
+            Self::retain(item);
             return Some(NotificationEvent::Retained { id });
         }
         let (notification, event) = self.close(id, CloseReason::Expired)?;
-        self.history.insert(id, notification);
+        self.archive(notification);
         Some(event)
     }
     pub fn get(&self, id: u32) -> Option<&Notification> {
@@ -209,20 +228,44 @@ impl NotificationStore {
         self.items.values()
     }
     pub fn clear_history(&mut self, id: u32) -> bool {
-        self.history.remove(&id).is_some()
+        let Some(index) = self.history.iter().position(|entry| entry.id == id) else {
+            return false;
+        };
+        self.history.remove(index);
+        self.history_revision += 1;
+        true
     }
     pub fn snapshot(&self) -> Vec<NotificationSnapshot> {
         self.active().map(NotificationSnapshot::from).collect()
     }
-    pub fn history_snapshot(&self) -> Vec<NotificationSnapshot> {
+    pub fn history_snapshot(&self) -> &VecDeque<NotificationSnapshot> {
+        &self.history
+    }
+
+    pub fn history_revision(&self) -> u64 {
+        self.history_revision
+    }
+
+    fn retain(item: &mut Notification) {
+        item.lifecycle = Lifecycle::Retained;
+        item.deadline = None;
+        item.input.image = None;
+    }
+
+    fn archive(&mut self, mut notification: Notification) {
+        notification.input.app_icon.clear();
+        notification.input.actions.clear();
+        notification.input.image = None;
+        notification
+            .input
+            .hints
+            .retain(|name, _| name == "desktop-entry");
+        if self.history.len() == HISTORY_LIMIT {
+            self.history.pop_front();
+        }
         self.history
-            .values()
-            .map(|notification| {
-                let mut snapshot = NotificationSnapshot::from(notification);
-                snapshot.actions.clear();
-                snapshot
-            })
-            .collect()
+            .push_back(NotificationSnapshot::from(&notification));
+        self.history_revision += 1;
     }
 
     pub fn popup_snapshot(&self) -> Vec<NotificationSnapshot> {
@@ -323,7 +366,7 @@ mod tests {
             );
             assert_eq!(store.popup_snapshot()[0].id, next_id);
             assert_eq!(store.get(first_id).unwrap().lifecycle, Lifecycle::Retained);
-            assert_eq!(store.invoke_action(first_id, "open"), Some(false));
+            assert_eq!(store.get(first_id).unwrap().input.actions[0].key, "open");
             assert!(store.history_snapshot().is_empty());
 
             store
@@ -335,16 +378,29 @@ mod tests {
     }
 
     #[test]
-    fn action_invocation_reports_whether_notification_is_resident() {
+    fn action_invocation_checks_generation_and_dismisses_only_non_resident_entries() {
         let mut store = NotificationStore::default();
         let mut normal = input(Urgency::Normal, 0);
         normal.actions.push(crate::Action {
             key: "open".into(),
             label: "Open".into(),
         });
-        let (normal_id, _) = store.notify(":1.2", 0, normal).unwrap();
-        assert_eq!(store.invoke_action(normal_id, "open"), Some(false));
-        assert_eq!(store.invoke_action(normal_id, "missing"), None);
+        let (normal_id, _) = store.notify(":1.2", 0, normal.clone()).unwrap();
+        let generation = store.get(normal_id).unwrap().generation;
+        store.notify(":1.2", normal_id, normal).unwrap();
+        assert_eq!(
+            store.invoke_action(normal_id, Some(generation), "open"),
+            None
+        );
+        assert_eq!(store.invoke_action(normal_id, None, "missing"), None);
+        assert!(store.history_snapshot().is_empty());
+        let replacement_generation = store.get(normal_id).unwrap().generation;
+        assert_eq!(
+            store.invoke_action(normal_id, Some(replacement_generation), "open"),
+            Some(ActionOutcome::Dismissed)
+        );
+        assert!(store.get(normal_id).is_none());
+        assert_eq!(store.history_snapshot()[0].id, normal_id);
 
         let mut resident = input(Urgency::Normal, 0);
         resident.resident = true;
@@ -353,7 +409,11 @@ mod tests {
             label: "Open".into(),
         });
         let (resident_id, _) = store.notify(":1.2", 0, resident).unwrap();
-        assert_eq!(store.invoke_action(resident_id, "open"), Some(true));
+        assert_eq!(
+            store.invoke_action(resident_id, None, "open"),
+            Some(ActionOutcome::Resident)
+        );
+        assert!(store.get(resident_id).is_some());
     }
     #[test]
     fn replacement_requires_same_sender() {
@@ -513,5 +573,36 @@ mod tests {
 
         assert!(store.clear_history(id));
         assert!(store.history_snapshot().is_empty());
+    }
+
+    #[test]
+    fn history_evicts_the_oldest_archive_and_keeps_only_center_data() {
+        let mut store = NotificationStore::default();
+        let mut notification = input(Urgency::Normal, 1);
+        notification.app_icon = "app-icon".into();
+        notification
+            .hints
+            .insert("desktop-entry".into(), "test.desktop".into());
+        notification
+            .hints
+            .insert("image-path".into(), "/tmp/image".into());
+        notification.image = Some(crate::validate_image(1, 1, 3, false, 8, 3, &[0; 3]).unwrap());
+        let (id, _) = store.notify(":1.2", 0, notification).unwrap();
+        store.dismiss(id).unwrap();
+        let entry = &store.history_snapshot()[0];
+        assert!(entry.app_icon.is_empty());
+        assert!(!entry.has_image);
+        assert_eq!(
+            entry.hints,
+            BTreeMap::from([("desktop-entry".into(), "test.desktop".into())])
+        );
+        for _ in 0..HISTORY_LIMIT {
+            let (id, _) = store.notify(":1.2", 0, input(Urgency::Normal, 1)).unwrap();
+            store.dismiss(id).unwrap();
+        }
+        assert_eq!(store.history_snapshot().len(), HISTORY_LIMIT);
+        assert_eq!(store.history_snapshot()[0].id, id + 1);
+        assert_eq!(store.history_revision(), HISTORY_LIMIT as u64 + 1);
+        assert!(!store.clear_history(id));
     }
 }

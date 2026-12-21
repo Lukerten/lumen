@@ -55,8 +55,8 @@ Item {
         run(["notifyctl", "clear", String(id)]);
     }
 
-    function invokeAction(id, key) {
-        run(["notifyctl", "action", String(id), key]);
+    function invokeAction(entry, key) {
+        run(["notifyctl", "action", String(entry.id), "--generation", String(entry.generation), "--", key]);
     }
 
     function entryKey(item) {
@@ -91,17 +91,31 @@ Item {
             return;
         }
 
+        if (snapshot.type === "disconnected") {
+            reset();
+            return;
+        }
         if (snapshot.type !== "snapshot" || !Array.isArray(snapshot.notifications))
             return;
 
         zen = snapshot.zen === true;
         activeItems = snapshot.notifications.concat(snapshot.held ?? [], snapshot.retained ?? []);
-        historyItems = snapshot.history ?? [];
+        if (Array.isArray(snapshot.history))
+            historyItems = snapshot.history;
         connected = true;
         popupItems = snapshot.notifications;
         const stillPending = activeItems.filter(item => item.lifecycle !== "retained" && centerSeen.has(entryKey(item)));
         centerSeen = new Set(stillPending.map(entryKey));
         acknowledgeCenterItems();
+    }
+
+    function reset() {
+        connected = false;
+        activeItems = [];
+        historyItems = [];
+        zen = false;
+        centerSeen = new Set();
+        popupItems = [];
     }
 
     function updatePopupModel() {
@@ -154,12 +168,7 @@ Item {
         }
 
         onExited: {
-            root.connected = false;
-            root.activeItems = [];
-            root.historyItems = [];
-            root.zen = false;
-            root.centerSeen = new Set();
-            root.popupItems = [];
+            root.reset();
             if (Config.serviceEnable("notify"))
                 reconnect.start();
         }
@@ -169,6 +178,7 @@ Item {
         id: reconnect
 
         interval: 1000
-        onTriggered: watcher.running = true
+        onTriggered: if (Config.serviceEnable("notify"))
+            watcher.running = true
     }
 }

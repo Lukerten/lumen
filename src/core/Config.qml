@@ -59,7 +59,7 @@ YamlFile {
     readonly property string menusBackgroundAlt: optionalKey("menus.background-alt") ?? backgroundAlt
 
     function serviceEnable(slug) {
-        return optionalKey("services." + slug + ".enable") ?? true;
+        return optionalKey("services." + slug + ".enable") ?? (slug === "notify" ? optionalKey("notifications.enable") : null) ?? true;
     }
 
     readonly property var moduleDefaults: parseModuleDefaults()
@@ -84,7 +84,7 @@ YamlFile {
     }
 
     function menuOption(slug, option) {
-        const override = optionalKey("menus." + slug + "." + option);
+        const override = optionalKey("menus." + slug + "." + option) ?? (slug === "calendar" ? optionalKey("menus.calendar-overview." + option) : null);
         if (override !== null)
             return override;
 

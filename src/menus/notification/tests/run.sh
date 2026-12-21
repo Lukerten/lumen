@@ -15,6 +15,9 @@ unset WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE
 cat >"$scratch/notifyctl" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$LUMEN_TEST_COMMANDS"
+if [[ $1 == image ]]; then
+    printf '%s\n' 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC'
+fi
 STUB
 
 cat >"$scratch/notifyd" <<'STUB'
@@ -31,5 +34,5 @@ cp "$tests/shell.qml" "$scratch/project/notification-test.qml"
 timeout 10 quickshell -p "$scratch/project/notification-test.qml" 2>&1 | tee "$scratch/output"
 grep -q 'notification keyboard checks passed' "$scratch/output"
 diff -u \
-	<(printf '%s\n' 'clear 10' 'clear 3 2' 'clear 3 2 1' 'gesture left' 'gesture left' 'gesture left' 'gesture middle' 'notifyd --client' 'seen-in-center 50:1 52:1' 'zen toggle') \
+	<(printf '%s\n' 'action 51 --generation 1 -- -open' 'clear 10' 'clear 3 2' 'clear 3 2 1' 'gesture left' 'gesture left' 'gesture left' 'gesture middle' 'image 60 1' 'notifyd --client' 'seen-in-center 50:1 52:1' 'zen toggle') \
 	<(LC_ALL=C sort "$LUMEN_TEST_COMMANDS")

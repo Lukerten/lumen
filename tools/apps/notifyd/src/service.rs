@@ -1,30 +1,72 @@
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, VecDeque},
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::Instant,
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 use dbus::OBJECT_PATH;
-use notify::{Action, CloseReason, NotificationInput, NotificationStore, Urgency, validate_image};
-use tokio::sync::broadcast;
+use notify::{
+    Action, ActionOutcome, CloseReason, Lifecycle, NotificationInput, NotificationSnapshot,
+    NotificationStore, Urgency, validate_image,
+};
+use serde::Serialize;
+use tokio::sync::watch;
 use zbus::{fdo, interface, message::Header, object_server::SignalEmitter, zvariant::OwnedValue};
 
 const MAX_HINT_COUNT: usize = 64;
+
+#[derive(Serialize)]
+struct Snapshot {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    zen: bool,
+    notifications: Vec<NotificationSnapshot>,
+    held: Vec<NotificationSnapshot>,
+    retained: Vec<NotificationSnapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    history: Option<VecDeque<NotificationSnapshot>>,
+}
+
+impl Snapshot {
+    fn new(store: &NotificationStore, include_history: bool) -> Self {
+        let mut snapshot = Self {
+            kind: "snapshot",
+            zen: store.zen(),
+            notifications: store.popup_snapshot(),
+            held: Vec::new(),
+            retained: Vec::new(),
+            history: include_history.then(|| store.history_snapshot().clone()),
+        };
+        for item in store.active() {
+            match item.lifecycle {
+                Lifecycle::Held => snapshot.held.push(item.into()),
+                Lifecycle::Retained => snapshot.retained.push(item.into()),
+                Lifecycle::Ready | Lifecycle::Presented => {}
+            }
+        }
+        snapshot
+    }
+}
 
 #[derive(Clone)]
 pub struct Notifications {
     store: Arc<Mutex<NotificationStore>>,
     config_path: PathBuf,
-    changed: broadcast::Sender<()>,
+    changed: watch::Sender<()>,
 }
 
 impl Notifications {
     pub fn new(config_path: PathBuf) -> std::io::Result<Self> {
         let config = notify::NotificationConfig::load(&config_path)?;
-        let mut store = NotificationStore::default();
+        // Shell commands in flight from an earlier daemon must not match newly reused IDs.
+        let seed = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos() as u64;
+        let mut store = NotificationStore::with_generation_seed(seed);
         store.set_zen(config.zen());
-        let (changed, _) = broadcast::channel(32);
+        let (changed, _) = watch::channel(());
         Ok(Self {
             store: Arc::new(Mutex::new(store)),
             config_path,
@@ -41,37 +83,32 @@ impl Notifications {
         Ok(self.lock()?.zen())
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<()> {
+    pub fn subscribe(&self) -> watch::Receiver<()> {
         self.changed.subscribe()
     }
 
-    pub fn snapshot_json(&self) -> fdo::Result<String> {
+    pub fn snapshot_json(&self, known_history_revision: Option<u64>) -> fdo::Result<(String, u64)> {
         let store = self.lock()?;
-        let zen = store.zen();
-        let notifications = store.popup_snapshot();
-        let held = store
-            .active()
-            .filter(|item| item.lifecycle == notify::Lifecycle::Held)
-            .map(notify::NotificationSnapshot::from)
-            .collect::<Vec<_>>();
-        let retained = store
-            .active()
-            .filter(|item| item.lifecycle == notify::Lifecycle::Retained)
-            .map(notify::NotificationSnapshot::from)
-            .collect::<Vec<_>>();
-        let history = store.history_snapshot();
+        let revision = store.history_revision();
+        let snapshot = Snapshot::new(&store, known_history_revision != Some(revision));
         drop(store);
-        let notifications = serde_json::to_string(&notifications)
+        let json = serde_json::to_string(&snapshot)
             .map_err(|error| fdo::Error::Failed(error.to_string()))?;
-        let held =
-            serde_json::to_string(&held).map_err(|error| fdo::Error::Failed(error.to_string()))?;
-        let retained = serde_json::to_string(&retained)
-            .map_err(|error| fdo::Error::Failed(error.to_string()))?;
-        let history = serde_json::to_string(&history)
-            .map_err(|error| fdo::Error::Failed(error.to_string()))?;
-        Ok(format!(
-            "{{\"type\":\"snapshot\",\"zen\":{zen},\"notifications\":{notifications},\"held\":{held},\"retained\":{retained},\"history\":{history}}}"
-        ))
+        Ok((json, revision))
+    }
+
+    pub fn image(&self, id: u32, generation: u64) -> fdo::Result<String> {
+        let image = self
+            .lock()?
+            .get(id)
+            .filter(|item| item.generation == generation)
+            .and_then(|item| item.input.image.clone());
+        match image {
+            Some(image) => image
+                .data_uri()
+                .map_err(|error| fdo::Error::Failed(error.to_string())),
+            None => Ok(String::new()),
+        }
     }
 
     pub fn update_zen(&self, enabled: Option<bool>) -> fdo::Result<()> {
@@ -170,11 +207,11 @@ impl Notifications {
         let mut changed = false;
         let removed = ids
             .into_iter()
-            .filter_map(|id| {
+            .filter(|&id| {
                 let active = store.close(id, CloseReason::Dismissed).is_some();
                 let archived = store.clear_history(id);
                 changed |= active || archived;
-                active.then_some(id)
+                active
             })
             .collect::<Vec<_>>();
         if changed {
@@ -183,8 +220,24 @@ impl Notifications {
         Ok(removed)
     }
 
-    pub fn invoke_action(&self, id: u32, key: &str) -> fdo::Result<Option<bool>> {
-        Ok(self.lock()?.invoke_action(id, key))
+    pub fn invoke_action(
+        &self,
+        id: u32,
+        generation: Option<u64>,
+        key: &str,
+    ) -> fdo::Result<ActionOutcome> {
+        let outcome = self
+            .lock()?
+            .invoke_action(id, generation, key)
+            .ok_or_else(|| {
+                fdo::Error::InvalidArgs(format!(
+                    "stale notification or unknown action {key:?} for {id}"
+                ))
+            })?;
+        if outcome == ActionOutcome::Dismissed {
+            self.publish_change();
+        }
+        Ok(outcome)
     }
 
     pub async fn emit_closed(
@@ -216,7 +269,7 @@ impl Notifications {
     }
 
     fn publish_change(&self) {
-        let _ = self.changed.send(());
+        self.changed.send_replace(());
     }
 }
 

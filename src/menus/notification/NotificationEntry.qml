@@ -113,7 +113,7 @@ Rectangle {
                     width: Math.min(implicitWidth, parent.width)
                     ink: root.panel.menuAccentColor
                     text: modelData.label.trim() || (modelData.key === "default" ? "Open" : modelData.key)
-                    onClicked: NotificationRuntime.invokeAction(root.entry.id, modelData.key)
+                    onClicked: NotificationRuntime.invokeAction(root.entry, modelData.key)
                 }
             }
         }

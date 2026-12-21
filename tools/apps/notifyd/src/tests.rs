@@ -114,12 +114,9 @@ async fn assert_notification_bodies(proxy: &Proxy<'_>, control: &ControlProxy<'_
     }
 }
 
-#[tokio::test]
-async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
-    let (_bus, address) = PrivateBus::start();
-    let config = TestConfig::new();
+async fn start_server(address: &str, config: &TestConfig) -> (Connection, Notifications) {
     let server_service = Notifications::new(config.0.clone()).unwrap();
-    let server = zbus::connection::Builder::address(address.as_str())
+    let server = zbus::connection::Builder::address(address)
         .unwrap()
         .build()
         .await
@@ -139,10 +136,64 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         .unwrap();
     tokio::spawn(control::broadcast_state_changes(
         server.clone(),
-        server_service.clone(),
         server_service.subscribe(),
     ));
     server.request_name(SERVICE).await.unwrap();
+    (server, server_service)
+}
+
+#[tokio::test]
+async fn watcher_refreshes_when_a_new_owner_appears_without_a_mutation() {
+    let (_bus, address) = PrivateBus::start();
+    let config = TestConfig::new();
+    let (server, _) = start_server(&address, &config).await;
+    let client = zbus::connection::Builder::address(address.as_str())
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    let proxy = ControlProxy::new(&client).await.unwrap();
+    let (updates, mut observed) = tokio::sync::watch::channel(None);
+    let watcher = proxy.watch_updates(async |connected| {
+        if connected {
+            let (snapshot, _) = proxy.get_live_snapshot(0).await?;
+            updates.send_replace(Some(snapshot));
+        } else {
+            updates.send_replace(None);
+        }
+        Ok(())
+    });
+
+    let owner_changes = async {
+        observed.changed().await.unwrap();
+        assert!(observed.borrow().is_some());
+        server.release_name(SERVICE).await.unwrap();
+        observed.changed().await.unwrap();
+        assert!(observed.borrow().is_none());
+        let (_replacement, _) = start_server(&address, &config).await;
+        observed.changed().await.unwrap();
+        assert!(observed.borrow().is_some());
+        proxy.set_zen(true).await.unwrap();
+        observed.changed().await.unwrap();
+        assert!(
+            observed
+                .borrow()
+                .as_ref()
+                .unwrap()
+                .contains(r#""zen":true"#)
+        );
+    };
+    tokio::select! {
+        result = watcher => panic!("watcher finished unexpectedly: {result:?}"),
+        result = tokio::time::timeout(Duration::from_secs(2), owner_changes) => result.unwrap(),
+    }
+}
+
+#[tokio::test]
+async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
+    let (_bus, address) = PrivateBus::start();
+    let config = TestConfig::new();
+    let (_server, server_service) = start_server(&address, &config).await;
     let client = zbus::connection::Builder::address(address.as_str())
         .unwrap()
         .build()
@@ -213,15 +264,15 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         presented_snapshot["notifications"][0]["lifecycle"],
         "presented"
     );
-    let update = tokio::time::timeout(Duration::from_secs(2), state_changed.next())
+    tokio::time::timeout(Duration::from_secs(2), state_changed.next())
         .await
         .unwrap()
         .unwrap();
-    let snapshot = update.args().unwrap().snapshot;
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&snapshot).unwrap()["type"],
-        "snapshot"
-    );
+    let (snapshot, history_revision) = control.get_live_snapshot(0).await.unwrap();
+    let snapshot: serde_json::Value = serde_json::from_str(&snapshot).unwrap();
+    assert_eq!(snapshot["type"], "snapshot");
+    assert!(snapshot.get("history").is_none());
+    assert_eq!(history_revision, 0);
 
     let id: u32 = proxy.call("Notify", &args).await.unwrap();
     let replacement_args = (
@@ -234,6 +285,7 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         &hints,
         0i32,
     );
+    let previous_generation = server_service.notification(id).unwrap().generation;
     let replacement_id: u32 = proxy.call("Notify", &replacement_args).await.unwrap();
     assert_eq!(replacement_id, id);
     assert_eq!(
@@ -249,7 +301,24 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
     );
     let mut action_invoked = proxy.receive_signal("ActionInvoked").await.unwrap();
     control.presented(id, 5_000).await.unwrap();
-    control.invoke_action(id, "open").await.unwrap();
+    assert!(
+        control
+            .invoke_action_at(id, previous_generation, "open")
+            .await
+            .is_err()
+    );
+    let replacement_generation = server_service.notification(id).unwrap().generation;
+    control
+        .invoke_action_at(id, replacement_generation, "open")
+        .await
+        .unwrap();
+    let (snapshot, revision) = control.get_live_snapshot(0).await.unwrap();
+    let snapshot: serde_json::Value = serde_json::from_str(&snapshot).unwrap();
+    assert_eq!(snapshot["history"][0]["id"], id);
+    let (snapshot, same_revision) = control.get_live_snapshot(revision).await.unwrap();
+    let snapshot: serde_json::Value = serde_json::from_str(&snapshot).unwrap();
+    assert!(snapshot.get("history").is_none());
+    assert_eq!(same_revision, revision);
     let action_signal = tokio::time::timeout(Duration::from_secs(2), action_invoked.next())
         .await
         .unwrap()
@@ -471,6 +540,23 @@ async fn private_bus_protocol_validation_sender_scope_and_zen_control() {
         0i32,
     );
     let image_id: u32 = proxy.call("Notify", &image_args).await.unwrap();
+    let generation = server_service.notification(image_id).unwrap().generation;
+    let (live, _) = control.get_live_snapshot(0).await.unwrap();
+    assert!(!live.contains("data:image"));
+    assert!(
+        control
+            .get_image(image_id, generation)
+            .await
+            .unwrap()
+            .starts_with("data:image/png;base64,")
+    );
+    assert!(
+        control
+            .get_image(image_id, generation + 1)
+            .await
+            .unwrap()
+            .is_empty()
+    );
     let retained_image = server_service
         .notification(image_id)
         .unwrap()

@@ -52,6 +52,11 @@
     }
   },
   "notifications": {
+    "enable": {
+      "type": "bool",
+      "default": null,
+      "description": "Legacy notification service toggle. Prefer services.notify.enable."
+    },
     "background": {
       "type": "base16",
       "defaultFrom": "background",

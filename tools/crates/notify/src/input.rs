@@ -32,7 +32,14 @@ impl Serialize for ImageData {
     where
         S: Serializer,
     {
-        validate_image_data(self).map_err(serde::ser::Error::custom)?;
+        let uri = self.data_uri().map_err(serde::ser::Error::custom)?;
+        serializer.serialize_str(&uri)
+    }
+}
+
+impl ImageData {
+    pub fn data_uri(&self) -> Result<String, Box<dyn std::error::Error>> {
+        validate_image_data(self)?;
         let row_bytes = self.width as usize * self.channels as usize;
         let mut pixels = Vec::with_capacity(row_bytes * self.height as usize);
         for row in self.bytes.chunks_exact(self.rowstride as usize) {
@@ -40,19 +47,17 @@ impl Serialize for ImageData {
         }
 
         let mut png = Vec::new();
-        PngEncoder::new(&mut png)
-            .write_image(
-                &pixels,
-                self.width as u32,
-                self.height as u32,
-                if self.has_alpha {
-                    ExtendedColorType::Rgba8
-                } else {
-                    ExtendedColorType::Rgb8
-                },
-            )
-            .map_err(serde::ser::Error::custom)?;
-        serializer.serialize_str(&format!("data:image/png;base64,{}", STANDARD.encode(png)))
+        PngEncoder::new(&mut png).write_image(
+            &pixels,
+            self.width as u32,
+            self.height as u32,
+            if self.has_alpha {
+                ExtendedColorType::Rgba8
+            } else {
+                ExtendedColorType::Rgb8
+            },
+        )?;
+        Ok(format!("data:image/png;base64,{}", STANDARD.encode(png)))
     }
 }
 

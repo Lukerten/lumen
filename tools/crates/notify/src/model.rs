@@ -63,7 +63,7 @@ pub struct NotificationSnapshot {
     pub actions: Vec<crate::Action>,
     pub urgency: Urgency,
     pub expire_timeout: i32,
-    pub image: Option<crate::ImageData>,
+    pub has_image: bool,
     pub hints: std::collections::BTreeMap<String, String>,
     pub lifecycle: Lifecycle,
 }
@@ -81,7 +81,7 @@ impl From<&Notification> for NotificationSnapshot {
             actions: notification.input.actions.clone(),
             urgency: notification.input.urgency,
             expire_timeout: notification.input.expire_timeout,
-            image: notification.input.image.clone(),
+            has_image: notification.input.image.is_some(),
             hints: notification.input.hints.clone(),
             lifecycle: notification.lifecycle,
         }

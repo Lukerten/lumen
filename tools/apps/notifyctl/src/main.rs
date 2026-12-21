@@ -41,8 +41,15 @@ enum Command {
         #[arg(required = true)]
         ids: Vec<u32>,
     },
+    /// Read the image for a specific notification generation.
+    Image { id: u32, generation: u64 },
     /// Invoke an action on a notification.
-    Action { id: u32, key: String },
+    Action {
+        id: u32,
+        key: String,
+        #[arg(long)]
+        generation: Option<u64>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -87,7 +94,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Command::Watch => {
             proxy
-                .watch_snapshots(|snapshot| println!("{snapshot}"))
+                .watch_updates(async |connected| {
+                    if connected {
+                        println!("{}", proxy.get_snapshot().await?);
+                    }
+                    Ok(())
+                })
                 .await?;
         }
         Command::Presented {
@@ -120,8 +132,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 proxy.clear_many(&ids).await?;
             }
         }
-        Command::Action { id, key } => {
-            proxy.invoke_action(id, &key).await?;
+        Command::Image { id, generation } => {
+            println!("{}", proxy.get_image(id, generation).await?);
+        }
+        Command::Action {
+            id,
+            key,
+            generation,
+        } => {
+            if let Some(generation) = generation {
+                proxy.invoke_action_at(id, generation, &key).await?;
+            } else {
+                proxy.invoke_action(id, &key).await?;
+            }
         }
     }
 

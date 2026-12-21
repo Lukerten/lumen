@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import Quickshell
+import Quickshell.Io
 import Quickshell.Widgets
 import "../core"
 
@@ -16,6 +17,8 @@ Item {
     readonly property color accent: urgent ? Theme.notificationsColorUrgent : (low ? Theme.notificationsColorLow : Theme.notificationsColorNormal)
     readonly property int urgencyMarkSize: urgent ? 18 : (low ? 12 : 8)
     readonly property bool hasDefaultAction: notification.actions.some(action => action.key === "default")
+    readonly property string imageKey: notification.hasImage ? `${notification.id}:${notification.generation}` : ""
+    property string imageData: ""
     readonly property string iconSource: {
         const icon = notification.appIcon || "dialog-information";
         if (icon.startsWith("/") || icon.startsWith("file:") || icon.startsWith("image:") || icon.startsWith("qrc:"))
@@ -23,8 +26,8 @@ Item {
         return Quickshell.iconPath(icon, true);
     }
     readonly property string imageSource: {
-        if (notification.image)
-            return notification.image;
+        if (imageData)
+            return imageData;
         const hints = notification.hints ?? {};
         const path = hints["image-path"] ?? hints.image_path ?? "";
         if (path === "" || path.startsWith("/") || path.startsWith("file:") || path.startsWith("image:") || path.startsWith("qrc:") || path.startsWith("data:"))
@@ -36,14 +39,44 @@ Item {
     implicitHeight: card.implicitHeight
 
     // The popup model can move or remove delegates while applying a snapshot.
-    Component.onCompleted: Qt.callLater(acknowledgeIfReady)
+    Component.onCompleted: {
+        Qt.callLater(acknowledgeIfReady);
+        Qt.callLater(loadImage);
+    }
     onNotificationChanged: Qt.callLater(acknowledgeIfReady)
     onVisibleChanged: Qt.callLater(acknowledgeIfReady)
     onPopupVisibleChanged: Qt.callLater(acknowledgeIfReady)
+    onImageKeyChanged: {
+        imageData = "";
+        Qt.callLater(loadImage);
+    }
 
     function acknowledgeIfReady() {
         if (root.popupVisible && root.visible && root.notification.lifecycle === "ready")
             root.runtime.present(root.notification.id);
+    }
+
+    function loadImage() {
+        if (imageKey === "" || imageReader.running || imageReader.requestKey === imageKey)
+            return;
+        imageReader.requestKey = imageKey;
+        imageReader.exec(["notifyctl", "image", String(notification.id), String(notification.generation)]);
+    }
+
+    Process {
+        id: imageReader
+
+        property string requestKey: ""
+
+        stdout: StdioCollector {
+            id: imageOutput
+        }
+        onExited: (code, processStatus) => {
+            if (requestKey === root.imageKey && code === 0 && processStatus === 0)
+                root.imageData = imageOutput.text.trim();
+            else if (requestKey !== root.imageKey)
+                Qt.callLater(root.loadImage);
+        }
     }
 
     Rectangle {
@@ -60,7 +93,7 @@ Item {
             anchors.fill: parent
             enabled: root.hasDefaultAction
             acceptedButtons: Qt.LeftButton
-            onClicked: root.runtime.invokeAction(root.notification.id, "default")
+            onClicked: root.runtime.invokeAction(root.notification, "default")
         }
 
         Column {
@@ -251,7 +284,7 @@ Item {
                         text: actionLabel
                         Accessible.name: actionLabel
                         padding: 6
-                        onClicked: root.runtime.invokeAction(root.notification.id, modelData.key)
+                        onClicked: root.runtime.invokeAction(root.notification, modelData.key)
 
                         contentItem: Text {
                             text: parent.text

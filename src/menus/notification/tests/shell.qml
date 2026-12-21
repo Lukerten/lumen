@@ -35,6 +35,15 @@ ShellRoot {
                 })
         }
 
+        NotificationCard {
+            id: imageCard
+
+            visible: false
+            popupVisible: false
+            notification: bar.entry(60, "Chat")
+            runtime: NotificationRuntime
+        }
+
         TestCase {
             id: keys
             when: false
@@ -182,27 +191,61 @@ ShellRoot {
         }
 
         function checkCenterDelivery(menu) {
-            const first = Object.assign(entry(50, "Chat"), { generation: "1", lifecycle: "ready" });
-            const next = Object.assign(entry(51, "Chat"), { generation: "1", lifecycle: "ready" });
-            const held = Object.assign(entry(52, "Chat"), { generation: "1", lifecycle: "held" });
-            const send = (notifications, held = [], retained = []) => NotificationRuntime.applySnapshot(JSON.stringify({
-                type: "snapshot",
-                notifications,
-                held,
-                retained
-            }));
+            const first = Object.assign(entry(50, "Chat"), {
+                generation: "1",
+                lifecycle: "ready"
+            });
+            const next = Object.assign(entry(51, "Chat"), {
+                generation: "1",
+                lifecycle: "ready"
+            });
+            const held = Object.assign(entry(52, "Chat"), {
+                generation: "1",
+                lifecycle: "held"
+            });
+            const send = (notifications, held, retained) => NotificationRuntime.applySnapshot(JSON.stringify({
+                    type: "snapshot",
+                    notifications,
+                    held,
+                    retained
+                }));
 
             menu.open();
-            send([first], [held]);
+            send([first], [held], []);
             check(NotificationRuntime.centerItems.length === 2, "Open center must receive new notifications immediately");
             check(NotificationRuntime.popupModel.count === 0, "Open center must suppress popups");
             menu.close();
             check(NotificationRuntime.popupModel.count === 0, "Closing must not replay entries pending acknowledgment");
 
-            const retained = Object.assign({}, first, { lifecycle: "retained" });
-            const retainedHeld = Object.assign({}, held, { lifecycle: "retained" });
+            const retained = Object.assign({}, first, {
+                lifecycle: "retained"
+            });
+            const retainedHeld = Object.assign({}, held, {
+                lifecycle: "retained"
+            });
             send([next], [], [retained, retainedHeld]);
             check(NotificationRuntime.popupModel.count === 1, "New entries must use popups again after closing");
+
+            NotificationRuntime.invokeAction(next, "-open");
+            NotificationRuntime.historyItems = [entry(49, "Chat")];
+            send([next], [], []);
+            check(NotificationRuntime.historyItems.length === 1, "Live-only updates must keep cached history");
+            NotificationRuntime.applySnapshot('{"type":"disconnected"}');
+            check(!NotificationRuntime.connected && NotificationRuntime.popupModel.count === 0 && NotificationRuntime.centerItems.length === 0, "Owner loss must clear all cached state");
+        }
+
+        function checkPopupImage() {
+            const imageEntry = Object.assign(entry(60, "Chat"), {
+                generation: "1",
+                hasImage: true
+            });
+            imageCard.notification = imageEntry;
+            keys.tryVerify(() => imageCard.imageData.startsWith("data:image/png;base64,"), 2000, "Popup must load the image for its generation");
+            imageCard.notification = Object.assign({}, imageEntry, {
+                lifecycle: "presented"
+            });
+            keys.wait(20);
+            check(imageCard.imageData.length > 0, "Unrelated popup updates must retain a fetched image");
         }
 
         function run() {
@@ -219,6 +262,7 @@ ShellRoot {
                 checkScroll(menu);
                 checkUpdatedList(menu);
                 checkCenterDelivery(menu);
+                checkPopupImage();
                 keys.wait(100);
                 console.log("notification keyboard checks passed");
             } catch (error) {

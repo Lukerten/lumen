@@ -49,8 +49,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.client {
         let connection = Connection::session().await?;
         let proxy = ControlProxy::new(&connection).await?;
+        let mut history_revision = 0;
         proxy
-            .watch_snapshots(|snapshot| println!("{snapshot}"))
+            .watch_updates(async |connected| {
+                if !connected {
+                    history_revision = 0;
+                    println!(r#"{{"type":"disconnected"}}"#);
+                    return Ok(());
+                }
+                let (snapshot, revision) = proxy.get_live_snapshot(history_revision).await?;
+                println!("{snapshot}");
+                history_revision = revision;
+                Ok(())
+            })
             .await?;
         return Ok(());
     }
@@ -71,7 +82,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     tokio::spawn(control::broadcast_state_changes(
         connection.clone(),
-        service.clone(),
         service.subscribe(),
     ));
     connection.request_name(SERVICE).await?;

@@ -13,4 +13,4 @@ pub use input::{
     NotificationInput, ValidationError, validate_image,
 };
 pub use model::{CloseReason, Lifecycle, Notification, NotificationSnapshot, Urgency};
-pub use state::NotificationStore;
+pub use state::{ActionOutcome, NotificationStore};

@@ -27,6 +27,7 @@ with lib; let
 in {
   options.programs.lumen.config.menus = mkOption {
     type = types.submodule {
+      imports = [(mkRenamedOptionModule ["calendar-overview"] ["calendar"])];
       options = paletteOptions // menuOptions;
     };
     default = {};

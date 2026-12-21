@@ -7,6 +7,12 @@
 with lib; let
   cfg = config.programs.lumen;
   mkConfig = (pkgs.formats.yaml {}).generate;
+  shellConfig =
+    cfg.config
+    // {
+      menus = removeAttrs cfg.config.menus ["calendar-overview"];
+      notifications = removeAttrs cfg.config.notifications ["enable"];
+    };
   lumenPackages = {
     lumen = pkgs.callPackage ../../../packages/lumen.nix {};
     calendard = pkgs.callPackage ../../../packages/calendard.nix {};
@@ -47,7 +53,7 @@ in {
   config = mkIf cfg.enable {
     home.packages = [cfg.package];
 
-    xdg.configFile."lumen/config.yaml".source = mkConfig "lumen-config.yaml" (pruneConfig cfg.config);
+    xdg.configFile."lumen/config.yaml".source = mkConfig "lumen-config.yaml" (pruneConfig shellConfig);
     xdg.configFile."lumen/theme.yaml".source = cfg.colorscheme;
 
     systemd.user.services.lumen = {

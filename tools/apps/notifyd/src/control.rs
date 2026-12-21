@@ -1,6 +1,6 @@
 use crate::service::Notifications;
 use dbus::OBJECT_PATH;
-use tokio::sync::broadcast;
+use tokio::sync::watch;
 use zbus::{Connection, fdo, interface, object_server::SignalEmitter};
 
 #[derive(Clone)]
@@ -27,7 +27,17 @@ impl RuntimeControl {
     }
 
     fn get_snapshot(&self) -> fdo::Result<String> {
-        self.service.snapshot_json()
+        self.service
+            .snapshot_json(None)
+            .map(|(snapshot, _)| snapshot)
+    }
+
+    fn get_live_snapshot(&self, known_history_revision: u64) -> fdo::Result<(String, u64)> {
+        self.service.snapshot_json(Some(known_history_revision))
+    }
+
+    fn get_image(&self, id: u32, generation: u64) -> fdo::Result<String> {
+        self.service.image(id, generation)
     }
 
     fn set_zen(&self, enabled: bool) -> fdo::Result<()> {
@@ -96,48 +106,44 @@ impl RuntimeControl {
     }
 
     async fn invoke_action(&self, id: u32, key: String) -> fdo::Result<()> {
-        let Some(resident) = self.service.invoke_action(id, &key)? else {
-            return Err(fdo::Error::InvalidArgs(format!(
-                "unknown action {key:?} for notification {id}"
-            )));
-        };
-        self.service
-            .emit_action_invoked(&self.connection, id, &key)
-            .await
-            .map_err(|error| fdo::Error::Failed(error.to_string()))?;
-        if !resident {
-            self.dismiss(id).await?;
-        }
-        Ok(())
+        self.act(id, None, &key).await
+    }
+
+    async fn invoke_action_at(&self, id: u32, generation: u64, key: String) -> fdo::Result<()> {
+        self.act(id, Some(generation), &key).await
     }
 
     #[zbus(signal)]
-    async fn state_changed(emitter: &SignalEmitter<'_>, snapshot: &str) -> zbus::Result<()>;
+    async fn state_changed(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 }
 
-pub async fn broadcast_state_changes(
-    connection: Connection,
-    service: Notifications,
-    mut changes: broadcast::Receiver<()>,
-) {
-    loop {
-        match changes.recv().await {
-            Ok(()) | Err(broadcast::error::RecvError::Lagged(_)) => {}
-            Err(broadcast::error::RecvError::Closed) => return,
-        }
-
-        let Ok(snapshot) = service.snapshot_json() else {
-            continue;
-        };
-        let Ok(interface) = connection
-            .object_server()
-            .interface::<_, RuntimeControl>(OBJECT_PATH)
+impl RuntimeControl {
+    async fn act(&self, id: u32, generation: Option<u64>, key: &str) -> fdo::Result<()> {
+        let outcome = self.service.invoke_action(id, generation, key)?;
+        self.service
+            .emit_action_invoked(&self.connection, id, key)
             .await
-        else {
-            return;
-        };
-        let emitter = interface.signal_emitter();
-        if let Err(error) = RuntimeControl::state_changed(emitter, &snapshot).await {
+            .map_err(|error| fdo::Error::Failed(error.to_string()))?;
+        if outcome == notify::ActionOutcome::Dismissed {
+            self.service
+                .emit_closed(&self.connection, id, notify::CloseReason::Dismissed)
+                .await
+                .map_err(|error| fdo::Error::Failed(error.to_string()))?;
+        }
+        Ok(())
+    }
+}
+
+pub async fn broadcast_state_changes(connection: Connection, mut changes: watch::Receiver<()>) {
+    let Ok(interface) = connection
+        .object_server()
+        .interface::<_, RuntimeControl>(OBJECT_PATH)
+        .await
+    else {
+        return;
+    };
+    while changes.changed().await.is_ok() {
+        if let Err(error) = RuntimeControl::state_changed(interface.signal_emitter()).await {
             crate::verbose_log(format_args!(
                 "failed to broadcast notification state: {error}"
             ));
