@@ -1,0 +1,3 @@
+kind: Changed
+body: Group calendar event commands under calendarctl events (list, show, add, edit, move, and delete).
+time: 2026-12-22T00:00:00+01:00
