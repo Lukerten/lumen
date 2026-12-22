@@ -23,7 +23,7 @@ QtObject {
         inFlight = true;
         loading = true;
         eventReader.requestGeneration = generation;
-        eventReader.exec(["calendarctl", "list", "--from", today, "--to", today]);
+        eventReader.exec(["calendarctl", "events", "list", "--from", today, "--to", today]);
     }
 
     function finish(requestGeneration, succeeded) {
