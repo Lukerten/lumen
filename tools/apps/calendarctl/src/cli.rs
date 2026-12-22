@@ -16,7 +16,7 @@ mod args;
 mod interactive;
 mod output;
 
-use args::{Args, CalendarCommand, Command};
+use args::{Args, CalendarCommand, Command, EventCommand};
 use interactive::{
     confirm_deletion, invalid_input, is_interactive, mutation_scope, parse_reminders,
     prompt_calendar, prompt_yes_no, recurrence_id_for, required_value,
@@ -90,7 +90,9 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
             reorder_calendars(&root, &config_path, &order.calendars).map_err(cli_error)?;
             write_calendars(&root, &config_path)?;
         }
-        Command::List(list) => {
+        Command::Events {
+            command: EventCommand::List(list),
+        } => {
             let range =
                 DateRange::new(list.from, list.to.unwrap_or(list.from)).map_err(cli_error)?;
             let discovery = load_calendars(&root, &config_path)?;
@@ -107,7 +109,9 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                 events: result.events,
             })?;
         }
-        Command::Show { calendar, uid } => {
+        Command::Events {
+            command: EventCommand::Show { calendar, uid },
+        } => {
             let discovery = load_calendars(&root, &config_path)?;
             let result =
                 calendar_event_details(&discovery.calendars, &calendar, &uid).map_err(cli_error)?;
@@ -121,7 +125,9 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
             })?;
             write_json(&details)?;
         }
-        Command::Add(add) => {
+        Command::Events {
+            command: EventCommand::Add(add),
+        } => {
             let interactive = is_interactive();
             let calendar = match add.calendar {
                 Some(calendar) => calendar,
@@ -182,7 +188,9 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
             print_warnings(&result.warnings);
             write_json(&result)?;
         }
-        Command::Edit(edit) => {
+        Command::Events {
+            command: EventCommand::Edit(edit),
+        } => {
             let recurring =
                 event_is_recurring(&root, &edit.calendar, &edit.uid).map_err(cli_error)?;
             let scope = mutation_scope(recurring, edit.scope)?;
@@ -247,7 +255,9 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
             print_warnings(&result.warnings);
             write_json(&result)?;
         }
-        Command::Move(movement) => {
+        Command::Events {
+            command: EventCommand::Move(movement),
+        } => {
             let recurring =
                 event_is_recurring(&root, &movement.calendar, &movement.uid).map_err(cli_error)?;
             let scope = mutation_scope(recurring, movement.scope)?;
@@ -270,7 +280,9 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
             print_warnings(&result.warnings);
             write_json(&result)?;
         }
-        Command::Delete(delete) => {
+        Command::Events {
+            command: EventCommand::Delete(delete),
+        } => {
             let recurring =
                 event_is_recurring(&root, &delete.calendar, &delete.uid).map_err(cli_error)?;
             let scope = mutation_scope(recurring, delete.scope)?;

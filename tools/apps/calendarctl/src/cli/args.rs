@@ -30,6 +30,14 @@ pub(super) enum Command {
         #[command(subcommand)]
         command: CalendarCommand,
     },
+    Events {
+        #[command(subcommand)]
+        command: EventCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub(super) enum EventCommand {
     List(EventListArgs),
     Show {
         #[arg(value_name = "CALENDAR_ID")]
