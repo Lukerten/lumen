@@ -1,0 +1,13 @@
+[package]
+name = "notify"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+base64.workspace = true
+config.workspace = true
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde-saphyr.workspace = true
+thiserror.workspace = true

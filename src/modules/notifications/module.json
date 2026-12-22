@@ -4,7 +4,7 @@
     "click-left": {
       "type": "action",
       "default": null,
-      "description": "Bash command run on left click. Unset by default."
+      "description": "Override the default left click that opens the notification menu."
     },
     "click-middle": {
       "type": "action",
@@ -14,7 +14,7 @@
     "click-right": {
       "type": "action",
       "default": null,
-      "description": "Bash command run on right click. Unset by default."
+      "description": "Override the default right click that toggles Zen mode."
     },
     "background": {
       "type": "base16",

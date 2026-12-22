@@ -21,6 +21,7 @@ pub use calendar_config::{
     CalendarPreferencePatch, load_calendars, reorder_calendars, update_preferences,
 };
 pub use calendars::{ACCENT_SLOTS, Calendar, CalendarDiscovery, fallback_color_slot};
+pub use config::config_home;
 pub use date::{Date, DateRange};
 pub use duration::{format_minutes, minutes_between};
 pub use error::CalendarError;
@@ -34,7 +35,7 @@ pub use mutation::{
     RecurrenceScope, ReminderPatch, Weekday, add_event, delete_event, edit_event,
     event_is_recurring, move_event,
 };
-pub use paths::{CalendarPaths, config_home};
+pub use paths::CalendarPaths;
 pub use query::{CalendarFilter, calendar_event_details, events_in_calendars};
 pub use reminders::{
     Reminder, ReminderId, ReminderQueryResult, ReminderSchedule, file_reminders, reminders_until,

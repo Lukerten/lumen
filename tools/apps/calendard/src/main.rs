@@ -1,17 +1,46 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fs,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use calendar::{CalendarPaths, Reminder, ReminderId, ReminderSchedule};
+use dbus::freedesktop::{Notification, NotificationSender};
 use watcher::{Change, FileWatcher, WatchPath};
 
 const DAY: i64 = 86_400;
 const RELOAD_RETRY: Duration = Duration::from_secs(30);
+static VERBOSE: AtomicBool = AtomicBool::new(false);
+
+fn verbose_log(message: std::fmt::Arguments<'_>) {
+    if VERBOSE.load(Ordering::Relaxed) {
+        eprintln!("calendard: {message}");
+    }
+}
+
+fn parse_verbose_flag(args: impl IntoIterator<Item = String>) -> Result<bool, String> {
+    let mut verbose = false;
+    for arg in args {
+        match arg.as_str() {
+            "--verbose" | "-v" => verbose = true,
+            _ => {
+                return Err(format!(
+                    "unknown argument: {arg}\nusage: calendard [--verbose]"
+                ));
+            }
+        }
+    }
+    Ok(verbose)
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let verbose = parse_verbose_flag(std::env::args().skip(1)).map_err(std::io::Error::other)?;
+    VERBOSE.store(verbose, Ordering::Relaxed);
+    verbose_log(format_args!("starting"));
+    let notifier = NotificationSender::session()?;
+    let hints = HashMap::new();
     let CalendarPaths {
         root,
         config: settings,
@@ -37,7 +66,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     schedule.reload(&root, &settings, from);
     loop {
         let now = now_seconds()?;
-        let next = deliver_due(&schedule, now, &mut delivered);
+        let next = deliver_due(&schedule, now, &mut delivered, |reminder| {
+            let body = format!("{} · {}", reminder.calendar_name, reminder.time_context);
+            notifier
+                .send(&Notification {
+                    app_name: "Lumen Calendar",
+                    replaces_id: 0,
+                    app_icon: "calendar",
+                    summary: &reminder.title,
+                    body: &body,
+                    actions: &[],
+                    hints: &hints,
+                    expire_timeout: -1,
+                })
+                .map(|_| ())
+        });
         if now >= schedule.until && !schedule.stale {
             from = schedule.until;
             schedule.reload(&root, &settings, from);
@@ -71,12 +114,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
-fn deliver_due(schedule: &Schedule, now: i64, delivered: &mut BTreeMap<ReminderId, i64>) -> i64 {
+fn deliver_due<E: std::fmt::Display>(
+    schedule: &Schedule,
+    now: i64,
+    delivered: &mut BTreeMap<ReminderId, i64>,
+    show: impl Fn(&Reminder) -> Result<(), E>,
+) -> i64 {
     let mut next = schedule.until;
     for reminder in schedule.reminders() {
         if reminder.scheduled_at > now {
             next = next.min(reminder.scheduled_at);
-        } else if !deliver_once(reminder, delivered, notify) {
+        } else if !deliver_once(reminder, delivered, &show) {
             next = next.min(now.saturating_add(RELOAD_RETRY.as_secs() as i64));
         }
     }
@@ -135,8 +183,13 @@ impl Schedule {
     }
 
     fn reload(&mut self, root: &Path, settings: &Path, from: i64) {
+        verbose_log(format_args!("reloading calendars from {}", root.display()));
         match ReminderSchedule::load(root, settings, from) {
             Ok((schedule, warnings)) => {
+                verbose_log(format_args!(
+                    "loaded calendar schedule through {}",
+                    schedule.until()
+                ));
                 for warning in warnings {
                     eprintln!("calendard: warning: {warning}");
                 }
@@ -157,6 +210,7 @@ impl Schedule {
 
     fn apply_changes(&mut self, paths: BTreeSet<PathBuf>, root: &Path, settings: &Path, from: i64) {
         if let Some(current) = &mut self.current {
+            verbose_log(format_args!("applying {} changed path(s)", paths.len()));
             let (stale, warnings) = current.apply_changes(paths, root, settings, from);
             for warning in warnings {
                 eprintln!("calendard: warning: {warning}");
@@ -219,21 +273,18 @@ fn now_seconds() -> Result<i64, std::time::SystemTimeError> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64)
 }
 
-fn notify(reminder: &Reminder) -> Result<(), notify_rust::error::Error> {
-    notify_rust::Notification::new()
-        .summary(&reminder.title)
-        .body(&format!(
-            "{} · {}",
-            reminder.calendar_name, reminder.time_context
-        ))
-        .show()?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
-    use super::record_delivery;
+    use super::{parse_verbose_flag, record_delivery};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn verbose_flag_is_optional_and_rejects_unknown_arguments() {
+        assert!(!parse_verbose_flag(Vec::<String>::new()).unwrap());
+        assert!(parse_verbose_flag(["--verbose".to_owned()]).unwrap());
+        assert!(parse_verbose_flag(["-v".to_owned()]).unwrap());
+        assert!(parse_verbose_flag(["--unexpected".to_owned()]).is_err());
+    }
 
     #[test]
     fn failed_notification_is_not_marked_delivered_and_can_retry() {

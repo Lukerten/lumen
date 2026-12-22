@@ -28,7 +28,6 @@ YamlFile {
     readonly property int barMargin: requireKey("bar.margin")
     readonly property string barBackground: optionalKey("bar.background") ?? background
     readonly property string barColor: optionalKey("bar.color") ?? color
-    readonly property bool notificationsEnable: optionalKey("notifications.enable") ?? false
     readonly property string notificationsBackground: optionalKey("notifications.background") ?? background
     readonly property string notificationsColor: optionalKey("notifications.color") ?? color
     readonly property string notificationsColorUrgent: optionalKey("notifications.color-urgent") ?? "base0A"
@@ -60,7 +59,7 @@ YamlFile {
     readonly property string menusBackgroundAlt: optionalKey("menus.background-alt") ?? backgroundAlt
 
     function serviceEnable(slug) {
-        return optionalKey("services." + slug + ".enable") ?? true;
+        return optionalKey("services." + slug + ".enable") ?? (slug === "notify" ? optionalKey("notifications.enable") : null) ?? true;
     }
 
     readonly property var moduleDefaults: parseModuleDefaults()
@@ -85,7 +84,7 @@ YamlFile {
     }
 
     function menuOption(slug, option) {
-        const override = optionalKey("menus." + slug + "." + option);
+        const override = optionalKey("menus." + slug + "." + option) ?? (slug === "calendar" ? optionalKey("menus.calendar-overview." + option) : null);
         if (override !== null)
             return override;
 

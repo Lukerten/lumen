@@ -54,8 +54,8 @@
   "notifications": {
     "enable": {
       "type": "bool",
-      "default": false,
-      "description": "Whether Lumen should own org.freedesktop.Notifications and show notification popups."
+      "default": null,
+      "description": "Legacy notification service toggle. Prefer services.notify.enable."
     },
     "background": {
       "type": "base16",

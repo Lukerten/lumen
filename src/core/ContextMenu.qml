@@ -24,11 +24,13 @@ Item {
     height: 0
 
     function show(item, handle, heading, icon) {
+        if (!PopupCoordinator.claim(root, () => root.show(item, handle, heading, icon)))
+            return;
+
         root.anchorItem = item;
         root.menu = handle;
         root.title = heading;
         root.titleIcon = icon;
-        PopupCoordinator.claim(root);
         ContextMenus.claim(root);
         root.shown = true;
     }

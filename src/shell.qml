@@ -23,13 +23,9 @@ ShellRoot {
 
     CalendarAppIpc {}
 
-    Loader {
-        active: Config.notificationsEnable
-        sourceComponent: Component {
-            NotificationDaemon {
-                overrides: dockOverrides
-            }
-        }
+    NotificationPopup {
+        runtime: NotificationRuntime
+        overrides: dockOverrides
     }
 
     Variants {

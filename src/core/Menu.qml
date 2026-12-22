@@ -13,8 +13,15 @@ Item {
     property real contentRightPadding: contentPadding
     property real emptyWidth: 360
     property real emptyHeight: 240
-    property real screenInset: 24
+    property var menuWidth: "fit"
+    property string defaultHeight: "fit"
+    property var menuHeight: Config.menuOption(root.menuName, "height") ?? root.defaultHeight
+    property real screenInset: root.sideMenu ? 12 : 24
     property real reserveHeight: 0
+    property string defaultAlignment: "top"
+    property string alignment: Config.menuOption(root.menuName, "alignment") ?? root.defaultAlignment
+    readonly property bool sideMenu: root.alignment === "left" || root.alignment === "right"
+    property bool docked: root.barDocked
     readonly property int openingDuration: Motion.duration
     readonly property int closingDuration: Math.round(Motion.duration * 0.6)
     property bool closing: false
@@ -24,7 +31,7 @@ Item {
     readonly property var barWindow: MenuPlacement.barForScreen(root.screenName)
     readonly property Item anchorItem: root.barWindow?.menuAnchorItem ?? null
     readonly property bool barDocked: root.barWindow?.docked ?? true
-    readonly property bool dockedMode: root.barWindow !== null && root.barDocked && !root.centered
+    readonly property bool dockedMode: root.barWindow !== null && root.alignment === "top" && root.docked && root.barDocked && !root.centered
     readonly property Item menuSurfaceItem: surface
     readonly property string menuColorSlot: Config.menuOption(root.menuName, "color")
     readonly property string menuColorAccentSlot: Config.menuOption(root.menuName, "color-accent")
@@ -39,12 +46,33 @@ Item {
     readonly property color menuAccentSurfaceColor: Theme.palette[root.menuBackgroundAccentSlot]
     readonly property color menuAltSurfaceColor: Theme.palette[root.menuBackgroundAltSlot]
     readonly property real availableWidth: Math.max(1, (root.barWindow?.screen?.width ?? 0) - root.screenInset * 2)
-    readonly property real anchorOffset: root.anchorItem ? root.anchorItem.y + root.anchorItem.height + (root.barDocked ? 0 : Config.barSpacing) : 0
-    readonly property real availableHeight: Math.max(1, (root.barWindow?.screen?.height ?? 0) - root.screenInset * 2 - (root.centered ? 0 : root.anchorOffset))
-    readonly property real requestedWidth: Math.min(contentItem.children.length > 0 ? contentItem.children[0].implicitWidth + root.contentPadding + root.contentRightPadding : root.emptyWidth, root.availableWidth)
-    readonly property real requestedHeight: Math.min(contentItem.children.length > 0 ? contentItem.children[0].implicitHeight + root.contentPadding * 2 : root.emptyHeight, root.availableHeight)
+    readonly property real anchorOffset: root.anchorItem ? root.anchorItem.y + root.anchorItem.height + (root.docked ? 0 : Config.barSpacing) : 0
+    readonly property real sideTop: (root.anchorItem ? root.anchorItem.y + root.anchorItem.height : 0) + root.screenInset
+    readonly property real availableHeight: {
+        const height = root.barWindow?.screen?.height ?? 0;
+        if (root.sideMenu)
+            return Math.max(1, height - root.sideTop - root.screenInset);
+        return Math.max(1, height - root.screenInset * 2 - (root.centered ? 0 : root.anchorOffset));
+    }
+    readonly property real contentWidth: Math.min(contentItem.children.length > 0 ? contentItem.children[0].implicitWidth + root.contentPadding + root.contentRightPadding : root.emptyWidth, root.availableWidth)
+    readonly property real contentHeight: Math.min(contentItem.children.length > 0 ? contentItem.children[0].implicitHeight + root.contentPadding * 2 : root.emptyHeight, root.availableHeight)
+    readonly property real requestedWidth: root.menuWidth === "full" ? root.availableWidth : typeof root.menuWidth === "number" ? Math.min(root.menuWidth, root.availableWidth) : root.contentWidth
+    readonly property real requestedHeight: root.menuHeight === "full" ? root.availableHeight : typeof root.menuHeight === "number" ? Math.min(root.menuHeight, root.availableHeight) : root.contentHeight
     readonly property real panelReserveHeight: Math.min(Math.max(root.requestedHeight, root.reserveHeight), root.availableHeight)
-    readonly property real surfaceY: root.centered && root.barWindow ? Math.max(root.screenInset, (root.barWindow.screen.height - root.requestedHeight) / 2) : root.anchorOffset
+    readonly property real surfaceX: {
+        if (root.alignment === "left")
+            return root.docked ? 0 : root.screenInset;
+        if (root.alignment === "right")
+            return (root.barWindow?.screen?.width ?? 0) - root.requestedWidth - (root.docked ? 0 : root.screenInset);
+        return ((root.barWindow?.screen?.width ?? 0) - root.requestedWidth) / 2;
+    }
+    readonly property real surfaceY: {
+        if (root.sideMenu)
+            return root.sideTop + (root.availableHeight - root.requestedHeight) / 2;
+        if (root.centered && root.barWindow)
+            return Math.max(root.screenInset, (root.barWindow.screen.height - root.requestedHeight) / 2);
+        return root.anchorOffset;
+    }
     readonly property real panelBottom: root.surfaceY + root.panelReserveHeight
 
     width: 0
@@ -73,6 +101,7 @@ Item {
         onFinished: {
             root.closing = false;
             root.updateBarIntegration();
+            PopupCoordinator.release(root);
         }
     }
 
@@ -80,8 +109,10 @@ Item {
         if (root.barWindow === null || root.opened)
             return;
 
+        if (!PopupCoordinator.claim(root, () => root.open()))
+            return;
+
         closeAnimation.stop();
-        PopupCoordinator.claim(root);
         root.opened = true;
         root.closing = false;
         openAnimation.start();
@@ -93,7 +124,6 @@ Item {
 
         root.closing = true;
         root.opened = false;
-        PopupCoordinator.release(root);
         openAnimation.stop();
         closeAnimation.start();
     }
@@ -175,7 +205,7 @@ Item {
         id: surface
 
         parent: root.barWindow ? root.barWindow.menuHostItem : orphanHost
-        x: (parent.width - width) / 2
+        x: root.surfaceX
         y: 0
         width: root.requestedWidth
         height: root.requestedHeight
@@ -183,14 +213,46 @@ Item {
         z: root.opened ? 2 : 1
         clip: true
         radius: Config.barRounding
+        topLeftRadius: root.alignment === "left" && root.docked ? 0 : Config.barRounding
+        bottomLeftRadius: root.alignment === "left" && root.docked ? 0 : Config.barRounding
+        topRightRadius: root.alignment === "right" && root.docked ? 0 : Config.barRounding
+        bottomRightRadius: root.alignment === "right" && root.docked ? 0 : Config.barRounding
         color: root.menuSurfaceColor
         focus: true
         opacity: root.dockedMode && !Config.reduceMotion ? 1 : root.transitionProgress
-        scale: root.dockedMode || Config.reduceMotion ? 1 : 0.96 + 0.04 * root.transitionProgress
+        scale: root.sideMenu || root.dockedMode || Config.reduceMotion ? 1 : 0.96 + 0.04 * root.transitionProgress
         transformOrigin: root.centered ? Item.Center : Item.Top
 
         transform: Translate {
-            y: root.dockedMode || Config.reduceMotion ? 0 : root.closing ? -12 * (1 - root.transitionProgress) : 8 * (1 - root.transitionProgress)
+            x: root.sideMenu && !Config.reduceMotion ? (root.alignment === "left" ? -1 : 1) * (root.closing ? 12 : 8) * (1 - root.transitionProgress) : 0
+            y: root.sideMenu || root.dockedMode || Config.reduceMotion ? 0 : root.closing ? -12 * (1 - root.transitionProgress) : 8 * (1 - root.transitionProgress)
+        }
+
+        Behavior on x {
+            enabled: root.opened || root.closing
+
+            NumberAnimation {
+                duration: Motion.duration
+                easing.type: Motion.easing
+            }
+        }
+
+        Behavior on width {
+            enabled: root.opened || root.closing
+
+            NumberAnimation {
+                duration: Motion.duration
+                easing.type: Motion.easing
+            }
+        }
+
+        Behavior on height {
+            enabled: root.opened || root.closing
+
+            NumberAnimation {
+                duration: Motion.duration
+                easing.type: Motion.easing
+            }
         }
 
         Keys.onEscapePressed: root.close()

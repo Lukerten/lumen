@@ -3,17 +3,35 @@ pragma Singleton
 import QtQuick
 
 QtObject {
+    id: root
+
     property var activePopup: null
+    property var pendingActivation: null
 
-    function claim(popup) {
-        if (activePopup !== null && activePopup !== popup)
-            activePopup.close();
+    function claim(popup, activation) {
+        if (root.activePopup === popup) {
+            root.pendingActivation = null;
+            return true;
+        }
 
-        activePopup = popup;
+        if (root.activePopup !== null) {
+            root.pendingActivation = activation;
+            root.activePopup.close();
+            return false;
+        }
+
+        root.activePopup = popup;
+        return true;
     }
 
     function release(popup) {
-        if (activePopup === popup)
-            activePopup = null;
+        if (root.activePopup !== popup)
+            return;
+
+        root.activePopup = null;
+        const activation = root.pendingActivation;
+        root.pendingActivation = null;
+        if (activation)
+            activation();
     }
 }

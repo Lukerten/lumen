@@ -27,9 +27,10 @@ PanelWindow {
     readonly property real activeMenuHeight: {
         if (!root.activeMenu)
             return 0;
+        const surfaceHeight = root.activeMenu.menuSurfaceItem.height;
         if (!root.activeMenu.dockedMode || Config.reduceMotion)
-            return root.activeMenu.opened || root.activeMenu.closing ? root.activeMenu.requestedHeight : 0;
-        return root.activeMenu.requestedHeight * root.activeMenu.transitionProgress;
+            return root.activeMenu.opened || root.activeMenu.closing ? surfaceHeight : 0;
+        return surfaceHeight * root.activeMenu.transitionProgress;
     }
     readonly property real menuReserveHeight: MenuPlacement.maxMenuBottomForScreen(root.monitorName)
 
@@ -76,11 +77,13 @@ PanelWindow {
         Region {
             x: root.activeMenu ? root.activeMenu.menuSurfaceItem.x : 0
             y: menuHost.y
-            width: root.activeMenu ? root.activeMenu.requestedWidth : 0
+            width: root.activeMenu ? root.activeMenu.menuSurfaceItem.width : 0
             height: menuHost.height
             radius: Config.barRounding
-            topLeftRadius: root.activeMenu?.dockedMode ? 0 : Config.barRounding
-            topRightRadius: root.activeMenu?.dockedMode ? 0 : Config.barRounding
+            topLeftRadius: root.activeMenu?.dockedMode || (root.activeMenu?.alignment === "left" && root.activeMenu?.docked) ? 0 : Config.barRounding
+            bottomLeftRadius: root.activeMenu?.alignment === "left" && root.activeMenu?.docked ? 0 : Config.barRounding
+            topRightRadius: root.activeMenu?.dockedMode || (root.activeMenu?.alignment === "right" && root.activeMenu?.docked) ? 0 : Config.barRounding
+            bottomRightRadius: root.activeMenu?.alignment === "right" && root.activeMenu?.docked ? 0 : Config.barRounding
         }
     }
 
@@ -178,5 +181,14 @@ PanelWindow {
         width: body.width
         height: root.activeMenuHeight
         clip: true
+
+        Behavior on y {
+            enabled: root.activeMenu !== null
+
+            NumberAnimation {
+                duration: root.activeMenu?.transitionProgress >= 1 ? Motion.duration : 0
+                easing.type: Motion.easing
+            }
+        }
     }
 }

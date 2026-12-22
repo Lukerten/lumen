@@ -5,5 +5,5 @@ edition = "2024"
 
 [dependencies]
 calendar = { path = "../../crates/calendar" }
+dbus.workspace = true
 watcher = { path = "../../crates/watcher" }
-notify-rust.workspace = true

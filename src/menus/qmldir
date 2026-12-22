@@ -1,8 +1,13 @@
 module menus
-CalendarOverviewMenu 1.0 calendar-overview/CalendarOverviewMenu.qml
-CalendarOverviewData 1.0 calendar-overview/CalendarOverviewData.qml
-CalendarOverviewHeader 1.0 calendar-overview/CalendarOverviewHeader.qml
-CalendarOverviewEventList 1.0 calendar-overview/CalendarOverviewEventList.qml
-CalendarOverviewEvent 1.0 calendar-overview/CalendarOverviewEvent.qml
-CalendarOverviewFooter 1.0 calendar-overview/CalendarOverviewFooter.qml
-CalendarOverviewFooterButton 1.0 calendar-overview/CalendarOverviewFooterButton.qml
+NotificationMenu 1.0 notification/NotificationMenu.qml
+NotificationStack 1.0 notification/NotificationStack.qml
+NotificationEntry 1.0 notification/NotificationEntry.qml
+NotificationButton 1.0 notification/NotificationButton.qml
+NotificationClearConfirmation 1.0 notification/NotificationClearConfirmation.qml
+CalendarMenu 1.0 calendar/CalendarMenu.qml
+CalendarOverviewData 1.0 calendar/CalendarOverviewData.qml
+CalendarOverviewHeader 1.0 calendar/CalendarOverviewHeader.qml
+CalendarOverviewEventList 1.0 calendar/CalendarOverviewEventList.qml
+CalendarOverviewEvent 1.0 calendar/CalendarOverviewEvent.qml
+CalendarOverviewFooter 1.0 calendar/CalendarOverviewFooter.qml
+CalendarOverviewFooterButton 1.0 calendar/CalendarOverviewFooterButton.qml

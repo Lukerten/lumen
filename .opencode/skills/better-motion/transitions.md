@@ -4,11 +4,11 @@ Recipes for interruptible transitions, press feedback, a shared spring, first-re
 
 ## Interruptible animations
 
-| | CSS transitions | CSS keyframe animations |
-| --- | --- | --- |
-| **Behavior** | Interpolate toward the latest state | Run on a fixed timeline |
-| **Interrupted** | Retarget mid-flight and reverse | Snap or restart from the beginning |
-| **Use for** | Hover, toggle, open and close | Sequences that run once, such as enters and loading |
+|                 | CSS transitions                     | CSS keyframe animations                             |
+| --------------- | ----------------------------------- | --------------------------------------------------- |
+| **Behavior**    | Interpolate toward the latest state | Run on a fixed timeline                             |
+| **Interrupted** | Retarget mid-flight and reverse     | Snap or restart from the beginning                  |
+| **Use for**     | Hover, toggle, open and close       | Sequences that run once, such as enters and loading |
 
 ```css
 /* Good: clicking again mid-animation reverses smoothly */
@@ -125,8 +125,8 @@ export function DisableThemeTransitions() {
       const style = document.createElement("style");
       style.append(
         document.createTextNode(
-          "*,*::before,*::after{transition:none !important}"
-        )
+          "*,*::before,*::after{transition:none !important}",
+        ),
       );
       document.head.append(style);
 
@@ -198,14 +198,16 @@ In Tailwind, prefix movement, scale and blur utilities with `motion-safe:`:
 In Motion, wrap the app in `<MotionConfig reducedMotion="user">`. It turns off transform and layout animations under the preference and keeps opacity. Blur still runs there, so branch on `useReducedMotion()` where a recipe animates `filter`:
 
 ```tsx
-<MotionConfig reducedMotion="user">{children}</MotionConfig>
+<MotionConfig reducedMotion="user">{children}</MotionConfig>;
 
 function Panel() {
   const reduce = useReducedMotion();
   return (
     <motion.div
       animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12, filter: "blur(4px)" }}
+      initial={
+        reduce ? { opacity: 0 } : { opacity: 0, y: 12, filter: "blur(4px)" }
+      }
       transition={{ duration: 0.3, ease: "easeOut" }}
     />
   );

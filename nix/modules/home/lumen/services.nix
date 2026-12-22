@@ -1,7 +1,12 @@
-{lib, ...}:
+{
+  config,
+  lib,
+  ...
+}:
 with lib; let
   lumenLib = import ../../../lib {inherit lib;};
   discovered = lumenLib.discoverServices.modules;
+  legacyNotifyEnable = config.programs.lumen.config.notifications.enable;
 in {
   imports = [
     (mkAliasOptionModule ["programs" "lumen" "services"] ["programs" "lumen" "config" "services"])
@@ -17,4 +22,7 @@ in {
     };
     default = {};
   };
+
+  config.programs.lumen.config.services.notify.enable =
+    mkIf (legacyNotifyEnable != null) (mkDefault legacyNotifyEnable);
 }

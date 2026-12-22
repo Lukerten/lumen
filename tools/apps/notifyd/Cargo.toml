@@ -1,0 +1,15 @@
+[package]
+name = "notifyd"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+dbus.workspace = true
+notify = { path = "../../crates/notify" }
+tokio = { workspace = true, features = ["sync", "time"] }
+serde.workspace = true
+serde_json.workspace = true
+zbus.workspace = true
+
+[dev-dependencies]
+futures-util = "0.3"
