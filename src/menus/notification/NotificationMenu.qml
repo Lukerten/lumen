@@ -17,7 +17,8 @@ Menu {
     readonly property int count: NotificationRuntime.centerItems.length
     property Item trigger: null
     property var clearRequest: null
-    property var collapsed: []
+    property var reviewedEntries: new Set()
+    property var expandedGroups: []
     readonly property var stacks: {
         if (!opened && !closing)
             return [];
@@ -34,7 +35,10 @@ Menu {
                 });
             groups.get(key).items.push(item);
         }
-        return Array.from(groups.values());
+        return Array.from(groups.values(), group => {
+            group.newCount = group.items.filter(item => !root.reviewedEntries.has(NotificationRuntime.entryKey(item))).length;
+            return group;
+        });
     }
 
     SystemClock {
@@ -93,14 +97,32 @@ Menu {
             list.forceActiveFocus(Qt.TabFocusReason);
     }
 
+    function reviewGroup(group) {
+        const reviewed = new Set(root.reviewedEntries);
+        group.items.forEach(item => reviewed.add(NotificationRuntime.entryKey(item)));
+        root.reviewedEntries = reviewed;
+    }
+
+    function toggleGroup(group, expanded) {
+        if (!expanded)
+            root.reviewGroup(group);
+        root.expandedGroups = expanded ? root.expandedGroups.filter(key => key !== group.key) : root.expandedGroups.concat(group.key);
+    }
+
     Connections {
         target: root
         function onOpenedChanged() {
             if (root.opened) {
-                Qt.callLater(root.focusList);
+                Qt.callLater(() => {
+                    root.focusList();
+                    if (root.trigger)
+                        root.trigger.menuOpen = true;
+                });
                 return;
             }
             root.clearRequest = null;
+            if (root.trigger)
+                root.trigger.menuOpen = false;
             root.trigger?.forceActiveFocus(Qt.TabFocusReason);
         }
     }
@@ -108,8 +130,11 @@ Menu {
     Connections {
         target: NotificationRuntime
         function onConnectedChanged() {
-            if (!NotificationRuntime.connected && root.clearRequest)
-                root.cancelClear();
+            if (!NotificationRuntime.connected) {
+                root.reviewedEntries = new Set();
+                if (root.clearRequest)
+                    root.cancelClear();
+            }
         }
     }
 
@@ -156,7 +181,7 @@ Menu {
 
                 Text {
                     id: title
-                    width: Math.min(implicitWidth, Math.max(0, clear.x - badge.width - root.em))
+                    width: Math.min(implicitWidth, Math.max(0, clear.x - root.em))
                     text: "Notifications"
                     font.family: Config.fontFamily
                     font.pixelSize: root.em * 1.3
@@ -165,25 +190,6 @@ Menu {
                     font.bold: true
                     color: root.menuTextColor
                     elide: Text.ElideRight
-                }
-
-                Rectangle {
-                    id: badge
-                    x: title.width + root.em * 0.6
-                    anchors.verticalCenter: title.verticalCenter
-                    width: total.implicitWidth + root.em
-                    height: total.implicitHeight + 6
-                    radius: height / 2
-                    color: Qt.alpha(root.menuAccentColor, 0.14)
-                    Text {
-                        id: total
-                        anchors.centerIn: parent
-                        text: root.count + " saved"
-                        font.family: Config.fontFamily
-                        font.pixelSize: root.small
-                        font.bold: true
-                        color: root.menuAccentColor
-                    }
                 }
 
                 NotificationButton {
@@ -213,7 +219,10 @@ Menu {
                 anchors.top: header.bottom
                 anchors.bottom: footer.top
                 width: parent.width
-                activeFocusOnTab: true
+                // The list is a scroll target, not an action. Keep it
+                // programmatically focusable for keyboard scrolling, but
+                // don't add a non-action stop to normal Tab traversal.
+                activeFocusOnTab: false
                 Accessible.role: Accessible.Pane
                 Accessible.name: "Notification list"
 
@@ -283,20 +292,11 @@ Menu {
                             panel: root
                             scrollArea: list
                             group: modelData
-                            expanded: !root.collapsed.includes(group.key)
-                            onToggled: root.collapsed = expanded ? root.collapsed.concat(group.key) : root.collapsed.filter(key => key !== group.key)
+                            expanded: root.expandedGroups.includes(group.key)
+                            onToggled: root.toggleGroup(group, expanded)
                         }
                     }
                 }
-            }
-
-            Rectangle {
-                anchors.fill: list
-                visible: list.activeFocus
-                color: "transparent"
-                border.color: root.menuTextColor
-                border.width: 2
-                radius: Config.rounding
             }
 
             Item {

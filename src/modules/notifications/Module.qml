@@ -30,13 +30,14 @@ Text {
         id: control
 
         property int pressedKey: 0
+        property bool menuOpen: false
 
         anchors.fill: parent
         moduleName: "notifications"
         accessibleName: NotificationRuntime.zen ? "Notifications, Zen mode on" : "Notifications"
         leftBuiltIn: () => menu.item?.toggle()
         rightBuiltIn: () => NotificationRuntime.toggleZen()
-        activeFocusOnTab: enabled
+        activeFocusOnTab: enabled && !menuOpen
 
         function activates(key) {
             return key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space;

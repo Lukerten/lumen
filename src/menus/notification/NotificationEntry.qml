@@ -12,10 +12,21 @@ Rectangle {
     readonly property bool low: entry.urgency === "low"
     readonly property bool critical: entry.urgency === "critical"
     readonly property real pad: panel.em * (low ? 0.55 : 0.8)
+    readonly property color restingColor: low ? Qt.tint(panel.menuSurfaceColor, Qt.alpha(panel.menuAccentSurfaceColor, 0.5)) : panel.menuAccentSurfaceColor
+    readonly property bool actionFocused: {
+        let focusedItem = Window.window?.activeFocusItem;
+        while (focusedItem) {
+            if (focusedItem === root)
+                return true;
+            focusedItem = focusedItem.parent;
+        }
+        return false;
+    }
 
     implicitHeight: copy.implicitHeight + 2 * pad
-    color: low ? Qt.tint(panel.menuSurfaceColor, Qt.alpha(panel.menuAccentSurfaceColor, 0.5)) : panel.menuAccentSurfaceColor
-    border.color: critical ? Theme.notificationsColorUrgent : panel.menuAltSurfaceColor
+    color: actionFocused ? Qt.tint(restingColor, Qt.alpha(panel.menuAccentColor, 0.18)) : restingColor
+    border.width: actionFocused ? 2 : 1
+    border.color: actionFocused ? panel.menuAccentColor : (critical ? Theme.notificationsColorUrgent : panel.menuAltSurfaceColor)
     radius: Config.rounding
 
     Rectangle {

@@ -7,7 +7,9 @@ AbstractButton {
 
     required property var panel
     property color ink: panel.menuAltColor
+    property color focusColor: panel.menuTextColor
     property var scrollArea: null
+    property bool focusBorderVisible: true
 
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
@@ -22,8 +24,8 @@ AbstractButton {
     background: Rectangle {
         radius: Config.rounding * 0.6
         color: root.hovered || root.down ? root.panel.menuAltSurfaceColor : "transparent"
-        border.width: root.visualFocus ? 2 : 0
-        border.color: root.panel.menuTextColor
+        border.width: root.visualFocus && root.focusBorderVisible ? 2 : 0
+        border.color: root.focusColor
     }
 
     contentItem: Text {
